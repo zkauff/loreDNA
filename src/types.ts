@@ -1,0 +1,77 @@
+/** Authors can define their own article types, such as Spell or Relationship. */
+export type ArticleKind = string;
+
+export interface Article {
+  id: string;
+  name: string;
+  aliases: string[];
+  kind: ArticleKind;
+  subtitle: string;
+  summary: string;
+  body: string[];
+  facts: { label: string; value: string }[];
+  relatedIds: string[];
+  color: string;
+  /** Older projects without a status are treated as canon. */
+  status?: 'draft' | 'canon';
+}
+
+/** Reusable starter content, deliberately separate from article identity and canon. */
+export interface ArticleTemplate {
+  id: string;
+  name: string;
+  kind: ArticleKind;
+  description: string;
+  subtitle: string;
+  summary: string;
+  body: string[];
+  facts: { label: string; value: string }[];
+}
+
+export interface Scene {
+  id: string;
+  chapter: number;
+  title: string;
+  subtitle: string;
+  pov: string;
+  location: string;
+  storyTime: string;
+  html: string;
+}
+
+export interface Project {
+  version: 1;
+  title: string;
+  subtitle: string;
+  /** Optional hex color for the book cover; older books use a stable default. */
+  coverColor?: string;
+  scenes: Scene[];
+  articles: Article[];
+  /** Missing means use starter templates; an empty array means none. */
+  templates?: ArticleTemplate[];
+}
+
+export interface Evidence {
+  sceneId?: string;
+  articleId?: string;
+  label: string;
+  quote: string;
+}
+
+export interface Finding {
+  id: string;
+  title: string;
+  category: 'Fact conflict' | 'Possession' | 'World rule';
+  severity: 'conflict' | 'question';
+  description: string;
+  evidence: Evidence[];
+  suggestion: string;
+}
+
+export interface Review {
+  fingerprint: string;
+  checkedAt: string;
+  sceneIds: string[];
+  findings: Finding[];
+  dismissedIds: string[];
+}

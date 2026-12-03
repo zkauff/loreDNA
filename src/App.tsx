@@ -1,0 +1,298 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, BookMarked, Search, ChevronDown, ChevronRight, PanelLeftOpen, Maximize2, Minimize2, Sparkles, FileText, MapPin, Users, KeyRound, Orbit, Check, CheckCheck, Download, Upload, RotateCcw, X, Link2, Clock3, Leaf, Pencil, Library, AlertTriangle, CircleHelp, LoaderCircle, ExternalLink, Layers, Copy } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { seedProject } from './data';
+import { ManuscriptEditor } from './components/ManuscriptEditor';
+import { Modal } from './components/Modal';
+import { ArticleCreateMenu, ArticleEditor, NewArticleDialog, TemplateManager } from './components/ArticleTools';
+import { getTemplates, templateFromArticle } from './lib/articles';
+import { linkProjectArticles } from './lib/articleLinks';
+import { analyzeContinuity, plainText, projectFingerprint, wordCount, sceneReferencesArticle } from './lib/continuity';
+import { downloadProject, downloadManuscript, parseProjectJson } from './lib/storage';
+import { cacheDraft, readDraft, type Book } from './lib/projects';
+import { NewBookDialog, ProjectPicker } from './components/ProjectPicker';
+import type { Article, ArticleTemplate, Evidence, Project, Review } from './types';
+
+const kindIcon: Record<string, LucideIcon> = { Character: Users, Place: MapPin, Location: MapPin, Object: KeyRound, 'World rule': Orbit, Relationship: Link2, Spell: Sparkles };
+
+export default function App({ books, activeId, initialProject, initialWarning, onSave, onSelect, onCreate }: {
+  books: Book[]; activeId: string; initialProject: Project; initialWarning?: string;
+  onSave: (id: string, project: Project) => Promise<void>; onSelect: (id: string) => void; onCreate: (project: Project) => Promise<void>;
+}) {
+  const [initial] = useState(() => ({ project: initialProject, warning: initialWarning, recovered: Boolean(readDraft(activeId)) }));
+  const [newBookOpen, setNewBookOpen] = useState(false);
+  const [changingBook, setChangingBook] = useState(false);
+  const [importMode, setImportMode] = useState<'replace' | 'add'>('replace');
+  const [project, setProject] = useState<Project>(initial.project);
+  const [projectGeneration, setProjectGeneration] = useState(0);
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const savedJson = useRef(initial.recovered ? '' : JSON.stringify(initial.project));
+  const pendingSaves = useRef(0);
+  const [view, setView] = useState<'manuscript' | 'bible'>('manuscript');
+  const [selectedSceneId, setSelectedSceneId] = useState(initial.project.scenes[0].id);
+  const [articleId, setArticleId] = useState(initial.project.articles[0]?.id ?? '');
+  const [inspector, setInspector] = useState<'context' | 'review'>('context');
+  const [focusMode, setFocusMode] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [bookMode, setBookMode] = useState<'continuous' | 'chapter'>('continuous');
+  const [reviewScope, setReviewScope] = useState<'book' | 'chapter'>('book');
+  const [review, setReview] = useState<Review | null>(null);
+  const [checking, setChecking] = useState(false);
+  const reviewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showIntentional, setShowIntentional] = useState(false);
+  const [focusEvidence, setFocusEvidence] = useState<{ sceneId: string; quote: string; key: number } | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [editArticle, setEditArticle] = useState(false);
+  const [newArticleOpen, setNewArticleOpen] = useState(false);
+  const [creationTemplate, setCreationTemplate] = useState<ArticleTemplate>();
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [templateSeed, setTemplateSeed] = useState<ArticleTemplate>();
+  const [articleDirty, setArticleDirty] = useState(false);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
+  const [notice, setNotice] = useState(initial.warning || (initial.recovered ? 'Recovered your latest unsaved changes. Saving them to this book.' : ''));
+  const [pendingImport, setPendingImport] = useState<Project | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+  const currentProject = useRef(project);
+  currentProject.current = project;
+
+  const templates = useMemo(() => getTemplates(project), [project.templates]);
+  const scene = project.scenes.find(s => s.id === selectedSceneId) || project.scenes[0];
+  const article = project.articles.find(a => a.id === articleId) || project.articles[0];
+  const words = useMemo(() => project.scenes.reduce((sum, s) => sum + wordCount(s.html), 0), [project.scenes]);
+  const fingerprint = useMemo(() => projectFingerprint(project), [project]);
+  const stale = Boolean(review && review.fingerprint !== fingerprint);
+  const activeFindings = review?.findings.filter(f => !review.dismissedIds.includes(f.id)) || [];
+  const displayedFindings = review?.findings.filter(f => showIntentional || !review.dismissedIds.includes(f.id)) || [];
+  const mentions = (a: Article) => project.scenes.filter(s => sceneReferencesArticle(s, a));
+  const sceneArticles = project.articles.filter(a => sceneReferencesArticle(scene, a));
+
+  useEffect(() => { document.title = `loreDNA · ${project.title}`; }, [project.title]);
+
+  useEffect(() => {
+    if (view === 'bible') {
+      document.getElementById('document-pane')?.scrollTo({ top: 0 });
+      if (window.matchMedia('(max-width: 720px)').matches) window.scrollTo({ top: 0 });
+    }
+  }, [view, articleId]);
+
+  async function flushProject() {
+    const raw = currentProject.current;
+    if (JSON.stringify(raw) === savedJson.current && pendingSaves.current === 0) return;
+    const current = linkProjectArticles(raw);
+    const json = JSON.stringify(current);
+    cacheDraft(activeId, current);
+    if (current !== raw) { currentProject.current = current; setProject(current); }
+    setSaveState('saving');
+    pendingSaves.current++;
+    try {
+      await onSave(activeId, current);
+      savedJson.current = json;
+      if (JSON.stringify(currentProject.current) === json) setSaveState('saved');
+    } catch (error) {
+      setSaveState('error');
+      setNotice('This book could not be saved to its project file. Keep this tab open, try again, or export a backup.');
+      throw error;
+    } finally { pendingSaves.current--; }
+  }
+  useEffect(() => {
+    const preserve = () => {
+      if (JSON.stringify(currentProject.current) !== savedJson.current || pendingSaves.current > 0) cacheDraft(activeId, currentProject.current);
+    };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (JSON.stringify(currentProject.current) !== savedJson.current || pendingSaves.current > 0) { preserve(); event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('pagehide', preserve);
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => { window.removeEventListener('pagehide', preserve); window.removeEventListener('beforeunload', beforeUnload); };
+  }, []);
+  useEffect(() => {
+    if (JSON.stringify(project) === savedJson.current && pendingSaves.current === 0) return;
+    cacheDraft(activeId, project);
+    setSaveState('saving');
+    const timer = setTimeout(() => { void flushProject().catch(() => {}); }, 300);
+    return () => clearTimeout(timer);
+  }, [project]);
+
+  async function switchBook(id: string) {
+    if (id === activeId || changingBook) return;
+    setChangingBook(true);
+    try { await flushProject(); onSelect(id); }
+    catch { /* Keep this book open, with its draft intact. */ }
+    finally { setChangingBook(false); }
+  }
+  async function createBook(next: Project) {
+    setChangingBook(true);
+    try { await flushProject(); await onCreate(next); }
+    finally { setChangingBook(false); }
+  }
+  useEffect(() => {
+    const keydown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearchOpen(open => !open); }
+      if (e.key === 'Escape') { setFocusMode(false); setSidebarOpen(false); }
+    };
+    window.addEventListener('keydown', keydown);
+    return () => { window.removeEventListener('keydown', keydown); if (reviewTimer.current) clearTimeout(reviewTimer.current); };
+  }, []);
+
+  function requestNavigation(action: () => void) {
+    if (articleDirty) setPendingNavigation(() => action);
+    else action();
+  }
+  function jumpToScene(id: string, quote?: string) {
+    requestNavigation(() => {
+    setEditArticle(false); setView('manuscript'); setSelectedSceneId(id); setSidebarOpen(false);
+    if (quote) setFocusEvidence(previous => ({ sceneId: id, quote, key: (previous?.key ?? 0) + 1 }));
+    else { setFocusEvidence(null); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(`scene-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))); }
+    });
+  }
+  function openArticle(id: string, full = false) {
+    requestNavigation(() => {
+    setArticleId(id); setInspector('context'); setEditArticle(false);
+    if (full) { setView('bible'); setSidebarOpen(false); }
+    else if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    });
+  }
+  function openEvidence(evidence: Evidence) {
+    if (evidence.sceneId) jumpToScene(evidence.sceneId, evidence.quote);
+    else if (evidence.articleId) requestNavigation(() => { setArticleId(evidence.articleId!); setView('bible'); setEditArticle(false); });
+  }
+  function changeScene(id: string, html: string) {
+    setProject(p => ({ ...p, scenes: p.scenes.map(s => s.id === id ? { ...s, html } : s) }));
+  }
+  function startArticle(template?: ArticleTemplate) {
+    requestNavigation(() => { setEditArticle(false); setCreationTemplate(template); setNewArticleOpen(true); setSidebarOpen(false); });
+  }
+  function addArticle(created: Article) {
+    setProject(p => ({ ...p, articles: [...p.articles, created] }));
+    setArticleId(created.id); setView('bible'); setInspector('context'); setNewArticleOpen(false); setEditArticle(true); setArticleDirty(false); setFocusMode(false);
+  }
+  function manageTemplates() { setTemplateSeed(undefined); setTemplatesOpen(true); }
+  function saveAsTemplate() { if (article) { setTemplateSeed(templateFromArticle(article)); setTemplatesOpen(true); } }
+  function runReview() {
+    setInspector('review'); setFocusMode(false); setChecking(true);
+    if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    const snapshot = structuredClone(project);
+    const ids = reviewScope === 'book' ? project.scenes.map(s => s.id) : [scene.id];
+    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    reviewTimer.current = setTimeout(() => {
+      setReview({ fingerprint: projectFingerprint(snapshot), checkedAt: new Date().toISOString(), sceneIds: ids, findings: analyzeContinuity(snapshot, ids), dismissedIds: [] });
+      setChecking(false); setShowIntentional(false);
+      if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }, 450);
+  }
+  function resetDemo() {
+    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    setProjectGeneration(generation => generation + 1);
+    setEditArticle(false); setArticleDirty(false);
+    const fresh = structuredClone(seedProject);
+    setProject(fresh); setReview(null); setChecking(false); setArticleId(fresh.articles[0].id); setSelectedSceneId(fresh.scenes[0].id); setView('manuscript'); setInspector('context'); setResetOpen(false); setNotice('Sample restored in this book. Your other books are unchanged.');
+    currentProject.current = fresh;
+  }
+  async function readBackup(file?: File) {
+    if (!file) return;
+    try {
+      if (file.size > 10_000_000) throw new Error('This prototype supports backups up to 10 MB.');
+      const imported = parseProjectJson(await file.text());
+      if (!imported) throw new Error('That file is not a valid loreDNA project backup.');
+      setPendingImport(imported); setExportOpen(false);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'The backup could not be read.'); }
+    if (importInput.current) importInput.current.value = '';
+  }
+  async function restoreBackup() {
+    if (!pendingImport) return;
+    if (importMode === 'add') {
+      try { await createBook(pendingImport); setPendingImport(null); }
+      catch (error) { setPendingImport(null); setNotice(error instanceof Error ? error.message : 'The book could not be imported.'); }
+      return;
+    }
+    setProjectGeneration(generation => generation + 1);
+    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    setEditArticle(false); setArticleDirty(false);
+    setProject(pendingImport); setSelectedSceneId(pendingImport.scenes[0].id); setArticleId(pendingImport.articles[0]?.id ?? ''); setReview(null); setChecking(false); setView('manuscript'); setInspector('context'); setFocusEvidence(null); setPendingImport(null); setNotice('Project backup restored in this book. Your other books are unchanged.');
+  }
+  const searchResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [
+      ...project.scenes.filter(s => !q || `${s.title} ${plainText(s.html)}`.toLowerCase().includes(q)).map(s => ({ id: s.id, type: 'scene' as const, title: s.title, subtitle: `Chapter ${s.chapter} · ${s.pov}` })),
+      ...project.articles.filter(a => !q || `${a.name} ${a.aliases.join(' ')} ${a.summary}`.toLowerCase().includes(q)).map(a => ({ id: a.id, type: 'article' as const, title: a.name, subtitle: a.kind })),
+    ];
+  }, [project, query]);
+
+  return <div inert={changingBook} className={`app-shell ${focusMode ? 'focus-mode' : ''} ${sidebarOpen ? 'sidebar-visible' : ''}`}>
+    {sidebarOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+    <aside className="sidebar">
+      <div className="brand"><span className="brand-mark"><BookOpen size={23} strokeWidth={1.5} /></span><span>loreDNA<span className="brand-period">.</span></span><button className="icon-button mobile-only" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
+      <ProjectPicker onColorChange={coverColor => setProject(p => ({ ...p, coverColor }))} books={books} activeId={activeId} project={project} busy={changingBook} onSelect={id => requestNavigation(() => { void switchBook(id); })} onNew={() => requestNavigation(() => { setEditArticle(false); setNewBookOpen(true); })} onImport={() => requestNavigation(() => { setImportMode('add'); importInput.current?.click(); })} />
+      <button className="search-trigger" onClick={() => setSearchOpen(true)}><Search size={16} /><span>Find in your story</span><kbd>⌘ K</kbd></button>
+      <nav className="primary-nav" aria-label="Workspace"><button className={view === 'manuscript' ? 'active' : ''} onClick={() => requestNavigation(() => { setView('manuscript'); setEditArticle(false); setSidebarOpen(false); })}><BookOpen size={18} />Manuscript<span className="nav-count">{project.scenes.length}</span></button><button className={view === 'bible' ? 'active' : ''} onClick={() => { setView('bible'); setSidebarOpen(false); }}><Library size={18} />Story bible<span className="nav-count">{project.articles.length}</span></button></nav>
+      <div className="sidebar-scroll">
+        <div className="section-label"><span>THE MANUSCRIPT</span><BookMarked size={13} /></div>
+        <div className="chapter-list">{project.scenes.map(s => <button key={s.id} className={`chapter-link ${view === 'manuscript' && s.id === scene.id ? 'selected' : ''}`} onClick={() => jumpToScene(s.id)}><span className="chapter-number">{String(s.chapter).padStart(2, '0')}</span><span><strong>{s.title}</strong><small>{wordCount(s.html).toLocaleString()} words</small></span>{s.id === scene.id && view === 'manuscript' && <span className="selection-dot" />}</button>)}</div>
+        <div className="section-label bible-label"><span>YOUR STORY BIBLE</span><button className="icon-button" aria-label="Manage article templates" title="Manage templates" onClick={manageTemplates}><Layers size={15} /></button></div><ArticleCreateMenu templates={templates} onCreate={startArticle} onManage={manageTemplates} />
+        <div className="article-nav">{project.articles.map(a => { const Icon = Object.hasOwn(kindIcon, a.kind) ? kindIcon[a.kind] : FileText; return <button key={a.id} className={view === 'bible' && article?.id === a.id ? 'selected' : ''} onClick={() => openArticle(a.id, true)}><Icon size={16} strokeWidth={1.6} /><span>{a.name}</span></button>; })}</div>
+      </div>
+      <div className="sidebar-bottom"><div className="local-note"><Leaf size={16} /><span>Your words, your world.<small>Saved in your book library</small></span></div><button title="Export your writing" aria-label="Export your writing" className="icon-button" onClick={() => setExportOpen(true)}><Download size={17} /></button></div>
+      <button className="reset-link" onClick={() => setResetOpen(true)}><RotateCcw size={12} /> Restore sample project</button>
+    </aside>
+
+    <div className="workspace">
+      <header className="topbar"><div className="breadcrumbs"><button className="icon-button nav-toggle" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={18} /></button><span>{project.title}</span><ChevronRight size={13} /><strong>{view === 'manuscript' ? 'Manuscript' : 'Story bible'}</strong></div><div className="topbar-actions"><span className={`save-status ${saveState}`} aria-live="polite">{saveState === 'saved' ? <CheckCheck size={15} /> : saveState === 'saving' ? <LoaderCircle size={15} className="spin" /> : <AlertTriangle size={15} />}<span>{saveState === 'saved' ? 'Saved locally' : saveState === 'saving' ? 'Saving…' : 'Not saved'}</span></span><button className="icon-button" title={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-label={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focusMode} onClick={() => setFocusMode(f => !f)}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button><button className="review-button" onClick={runReview} disabled={checking}>{checking ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}<span>{checking ? 'Checking…' : 'Check continuity'}</span></button></div></header>
+      {notice && <div className="notice" role="status"><span>{notice}</span>{saveState === 'error' && <button className="secondary-button" onClick={() => { void flushProject().then(() => setNotice('Book saved.')).catch(() => {}); }}>Try saving again</button>}<button className="icon-button" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={15} /></button></div>}
+      <div className="workspace-body">
+        <main className="document-pane" id="document-pane">
+          {view === 'manuscript' ? <>
+            <div className="book-heading"><div className="eyebrow"><span className="tiny-rule" /> THE MANUSCRIPT <span className="draft-pill">FIRST DRAFT</span></div><h1>{project.title}</h1><p>{project.subtitle || 'A story waiting to be told.'}</p><div className="book-stats"><span><FileText size={14} />{project.scenes.length} {project.scenes.length === 1 ? 'chapter' : 'chapters'}</span><span>{words.toLocaleString()} words</span><span><Clock3 size={14} />{Math.max(1, Math.ceil(words / 220))} min read</span></div></div>
+            <div className="manuscript-controls"><div className="view-switch" aria-label="Manuscript view"><button className={bookMode === 'continuous' ? 'selected' : ''} onClick={() => setBookMode('continuous')}><BookOpen size={14} />Continuous</button><button className={bookMode === 'chapter' ? 'selected' : ''} onClick={() => setBookMode('chapter')}><FileText size={14} />Chapter</button></div><span className="editor-hint">Names and aliases link on save</span></div>
+            <div className="manuscript-pages">{(bookMode === 'continuous' ? project.scenes : [scene]).map(s => <ManuscriptEditor key={`${projectGeneration}-${s.id}`} scene={s} articles={project.articles} onChange={changeScene} onOpenArticle={openArticle} onFocusScene={setSelectedSceneId} focusQuote={focusEvidence?.sceneId === s.id ? focusEvidence.quote : undefined} focusToken={focusEvidence?.sceneId === s.id ? focusEvidence.key : undefined} />)}<div className="manuscript-end"><span /> <Leaf size={18} /> <span /></div><p className="end-caption">Every story starts with a little ink.</p></div>
+          </> : article ? <>
+            <div className="article-page-heading"><div className="bible-heading-row"><div className="eyebrow"><Library size={15} /> YOUR STORY BIBLE</div><button className="secondary-button" onClick={manageTemplates}><Layers size={15} />Templates</button></div><div className="article-title-line"><div><span className="kind-pill">{article.kind}</span><h1>{article.name}</h1></div>{!editArticle && <button className="secondary-button" onClick={() => setEditArticle(true)}><Pencil size={15} />Edit article</button>}</div><p>{article.subtitle || 'A new thread in your world.'}</p><div className="article-meta"><span>{article.status === 'draft' ? <Pencil size={13} /> : <Check size={13} />}{article.status === 'draft' ? 'Draft article' : 'Established canon'}</span><span>{mentions(article).length} chapter references</span></div><div className="article-extra-actions">{!editArticle && <button onClick={saveAsTemplate}><Copy size={14} />Save as template</button>}{editArticle && <span>{articleDirty ? 'Unsaved changes · save below when ready' : 'Editing article'}</span>}</div></div>
+            <div className="article-page-content">
+              {editArticle ? <ArticleEditor key={article.id} article={article} articles={project.articles} onDirtyChange={setArticleDirty} onCancel={() => { setEditArticle(false); setArticleDirty(false); }} onSave={saved => { setProject(p => ({ ...p, articles: p.articles.map(a => a.id === saved.id ? saved : a) })); setEditArticle(false); setArticleDirty(false); }} /> : <><p className="article-lead">{article.summary || 'Every detail begins somewhere. Edit this article to give it a story.'}</p>{article.facts.length > 0 && <div className="fact-table">{article.facts.map((f, index) => <div key={index}><span>{f.label}</span><strong>{f.value || '—'}</strong></div>)}</div>}<div className="article-prose">{article.body.map((p, i) => <p key={i}>{p}</p>)}</div></>}
+              <div className="article-section"><h3><Link2 size={16} /> Connected articles</h3>{article.relatedIds.length === 0 && <p className="muted">Connect this article to others from the article editor.</p>}<div className="related-grid">{article.relatedIds.map(id => project.articles.find(a => a.id === id)).filter((a): a is Article => Boolean(a)).map(a => <button key={a.id} onClick={() => openArticle(a.id, true)}><span className="related-initial">{a.name[0]}</span><span><strong>{a.name}</strong><small>{a.kind}</small></span><ChevronRight size={15} /></button>)}</div></div>
+              <div className="article-section"><h3><BookOpen size={16} /> Appears in your manuscript</h3>{mentions(article).map(s => <button key={s.id} className="backlink" onClick={() => jumpToScene(s.id)}><span className="chapter-number">{String(s.chapter).padStart(2, '0')}</span><span>{s.title}</span><ChevronRight size={15} /></button>)}{mentions(article).length === 0 && <p className="muted">No manuscript mentions yet.</p>}</div>
+            </div>
+          </> : <div className="empty-bible"><Library size={34} /><h2>A world of your own.</h2><p>Add your first character, place, or idea to begin this book’s story bible.</p><button className="review-button" onClick={() => startArticle()}>New article</button><button className="secondary-button" onClick={manageTemplates}>Manage templates</button></div>}
+        </main>
+
+        <aside className="inspector">
+          <div className="inspector-tabs" role="tablist" aria-label="Story companion"><button role="tab" aria-selected={inspector === 'context'} onClick={() => setInspector('context')}><BookMarked size={15} />Story context</button><button role="tab" aria-selected={inspector === 'review'} onClick={() => setInspector('review')}><Sparkles size={15} />Review{review && <span>{activeFindings.length}</span>}</button></div>
+          <div className="inspector-scroll">
+            {inspector === 'context' ? <>
+              <div className="inspector-intro"><div className="eyebrow">AT YOUR SIDE</div><h2>A world within reach.</h2><p>Follow a name in your manuscript to find the story behind it.</p></div>
+              {article ? <div className="reference-card"><div className="reference-cover"><div className="reference-orbit" /><span className="reference-monogram">{article.name.split(' ').map(n => n[0]).slice(0, 2).join('')}</span><span className="reference-kind">{article.kind}</span></div><div className="reference-content"><div className="reference-heading"><h3>{article.name}</h3><span className="canon-check" title={article.status === 'draft' ? 'Draft article' : 'Established canon'}>{article.status === 'draft' ? <Pencil size={12} /> : <Check size={12} />}</span></div><p className="reference-subtitle">{article.subtitle}</p><p className="reference-summary">{article.summary}</p><dl>{article.facts.slice(0, 3).map((f, index) => <div key={index}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl><button className="open-article" onClick={() => openArticle(article.id, true)}>Open full article<ExternalLink size={14} /></button></div></div> : <div className="empty-bible"><BookMarked size={27} /><h2>Meet your world.</h2><p>Characters, places, and ideas for this book will appear here.</p><button className="secondary-button" onClick={() => startArticle()}>Add your first article</button></div>}
+              <div className="context-section"><div className="section-label"><span>IN THIS CHAPTER</span><span>{sceneArticles.length}</span></div><div className="context-article-list">{sceneArticles.map(a => { const Icon = Object.hasOwn(kindIcon, a.kind) ? kindIcon[a.kind] : FileText; return <button className={a.id === article?.id ? 'selected' : ''} key={a.id} onClick={() => openArticle(a.id)}><span className="context-icon"><Icon size={16} /></span><span><strong>{a.name}</strong><small>{a.kind}</small></span><ChevronRight size={14} /></button>; })}</div></div>
+              <div className="quiet-tip"><Link2 size={16} /><p>Your world is connected.<br /><span>Select text in the editor to link another article.</span></p></div>
+            </> : <>
+              <div className="inspector-intro"><div className="eyebrow">CONTINUITY DESK</div><h2>Keep the story true.</h2><p>Compare your manuscript with its established details.</p></div>
+              <div className="demo-label"><Sparkles size={14} /><span>Demo engine · local rules</span></div><p className="demo-explanation">This prototype checks three sample details: Mara’s eyes, the brass key, and saltbinding. No AI service is connected.</p>
+              <label className="scope-label">Review scope<select value={reviewScope} onChange={e => setReviewScope(e.target.value as 'book' | 'chapter')}><option value="book">Entire manuscript · {project.scenes.length} chapters</option><option value="chapter">Chapter {scene.chapter} · current chapter</option></select></label>
+              {checking ? <div className="review-empty" role="status"><LoaderCircle className="spin" size={29} /><h3>Following the threads…</h3><p>Comparing the sample facts and passages.</p></div> : !review ? <div className="review-empty"><div className="review-empty-icon"><CheckCheck size={28} strokeWidth={1.4} /></div><h3>A second pair of eyes.</h3><p>Run a check to see source-linked findings, then decide what belongs in your story.</p><button className="review-button" onClick={runReview}><Sparkles size={15} />Run demo check</button></div> : <>
+                {stale && <div className="stale-notice" role="status"><AlertTriangle size={17} /><div><strong>Your draft has changed.</strong><p>Run the check again to refresh these findings.</p><button onClick={runReview}>Recheck manuscript</button></div></div>}
+                <div className="review-summary"><strong>{activeFindings.length} {activeFindings.length === 1 ? 'detail' : 'details'} to review</strong><span>{review.sceneIds.length} of {project.scenes.length} chapters checked</span>{review.sceneIds.length === 1 && <span>Reviewed: {project.scenes.find(s => s.id === review.sceneIds[0])?.title}</span>}</div>
+                {displayedFindings.map(f => { const dismissed = review.dismissedIds.includes(f.id); return <article className={`finding ${f.severity} ${dismissed ? 'dismissed' : ''}`} key={f.id}><div className="finding-category">{f.severity === 'conflict' ? <AlertTriangle size={14} /> : <CircleHelp size={14} />}<span>{f.category}</span><span className="finding-certainty">{f.severity === 'conflict' ? 'Conflict' : 'Question'}</span></div><h3>{f.title}</h3><p>{f.description}</p><div className="evidence-list">{f.evidence.map((e, i) => <button key={i} onClick={() => openEvidence(e)}><span><FileText size={12} />{e.label}<ExternalLink size={11} /></span><q>{e.quote}</q></button>)}</div><details><summary>Consider a revision</summary><p>{f.suggestion}</p></details><button className="intentional-button" onClick={() => setReview(r => r ? { ...r, dismissedIds: dismissed ? r.dismissedIds.filter(id => id !== f.id) : [...r.dismissedIds, f.id] } : r)}>{dismissed ? <RotateCcw size={13} /> : <Check size={13} />}{dismissed ? 'Restore finding' : 'Mark intentional'}</button></article>; })}
+                {activeFindings.length === 0 && <div className="review-empty"><CheckCheck size={28} /><h3>No open findings.</h3><p>{review.findings.length ? 'All findings have been marked intentional.' : 'No sample-rule conflicts were detected in this scope.'} This demo does not establish full continuity.</p></div>}
+                {review.dismissedIds.length > 0 && <button className="text-button" onClick={() => setShowIntentional(s => !s)}>{showIntentional ? 'Hide' : 'Show'} intentional findings ({review.dismissedIds.length})</button>}
+                <p className="review-timestamp">Reviewed at {new Date(review.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {stale ? 'Previous revision' : 'Current revision'}</p>
+              </>}
+            </>}
+          </div>
+          <div className="inspector-footer"><span className="small-spark">✧</span> A little structure. Room to imagine.</div>
+        </aside>
+      </div>
+      <footer className="statusbar"><span><span className="status-dot" />{view === 'manuscript' ? `Chapter ${scene.chapter} of ${project.scenes.length}` : article ? `${article.kind} · ${article.name}` : 'Your story bible'}</span><span>{words.toLocaleString()} words<span className="status-divider">|</span>Local proof of concept</span></footer>
+    </div>
+
+    {newBookOpen && <NewBookDialog onCreate={createBook} onClose={() => setNewBookOpen(false)} />}
+    {newArticleOpen && <NewArticleDialog templates={templates} initialTemplate={creationTemplate} onCreate={addArticle} onClose={() => setNewArticleOpen(false)} />}
+    {templatesOpen && <TemplateManager templates={templates} initialTemplate={templateSeed} onChange={next => setProject(p => ({ ...p, templates: next }))} onClose={() => setTemplatesOpen(false)} />}
+    {pendingNavigation && <Modal title="Discard unsaved article changes?" onClose={() => setPendingNavigation(null)}><p className="modal-description">Your saved article will stay unchanged. Keep editing to save the changes first.</p><div className="modal-actions"><button className="secondary-button" onClick={() => setPendingNavigation(null)}>Keep editing</button><button className="danger-button" onClick={() => { setArticleDirty(false); const action = pendingNavigation; setPendingNavigation(null); action(); }}>Discard changes</button></div></Modal>}
+    {searchOpen && <Modal title="Find in your story" onClose={() => setSearchOpen(false)}><div className="search-input"><Search size={18} /><input aria-label="Search manuscript and story bible" placeholder="A name, a place, a passage…" autoFocus value={query} onChange={e => setQuery(e.target.value)} /></div><div className="search-results">{searchResults.map(r => <button key={`${r.type}-${r.id}`} onClick={() => { if (r.type === 'scene') jumpToScene(r.id); else openArticle(r.id, true); setSearchOpen(false); setQuery(''); }}>{r.type === 'scene' ? <FileText size={18} /> : <BookMarked size={18} />}<span><strong>{r.title}</strong><small>{r.subtitle}</small></span><ChevronRight size={16} /></button>)}{searchResults.length === 0 && <p className="empty-search">No matches. Try a character name or a phrase from the book.</p>}</div><div className="modal-footnote">Searches your manuscript and article names, aliases, and summaries.</div></Modal>}
+    <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={e => void readBackup(e.target.files?.[0])} />
+    {exportOpen && <Modal title="Take your words with you" onClose={() => setExportOpen(false)}><p className="modal-description">Download a copy of the current project. Keep a backup somewhere separate from your book library.</p><div className="export-options"><button onClick={() => { downloadManuscript(project); setExportOpen(false); }}><FileText size={23} /><span><strong>Manuscript</strong><small>Plain text · all chapters, without editor links</small></span><Download size={17} /></button><button onClick={() => { downloadProject(project); setExportOpen(false); }}><BookMarked size={23} /><span><strong>Project backup</strong><small>JSON · manuscript, articles, and connections</small></span><Download size={17} /></button><button onClick={() => { setImportMode('replace'); importInput.current?.click(); }}><Upload size={23} /><span><strong>Restore a backup</strong><small>Import a loreDNA JSON project</small></span><Upload size={17} /></button></div></Modal>}
+    {pendingImport && <Modal title={importMode === 'add' ? 'Add this book to your library?' : 'Restore this project backup?'} onClose={() => setPendingImport(null)}><p className="modal-description">“{pendingImport.title}” contains {pendingImport.scenes.length} chapters and {pendingImport.articles.length} articles. {importMode === 'add' ? 'It will open as a separate book in your library.' : 'Restoring it replaces only the book currently open.'}</p><div className="modal-actions">{importMode === 'replace' && <button className="secondary-button" onClick={() => downloadProject(project)}>Back up current project</button>}<button className="review-button" disabled={changingBook} onClick={() => requestNavigation(() => { void restoreBackup(); })}>{importMode === 'add' ? 'Add book' : 'Restore project'}</button></div></Modal>}
+    {resetOpen && <Modal title="Restore the sample project?" onClose={() => setResetOpen(false)}><p className="modal-description">This replaces the current book’s manuscript and bible with the original fictional project. Your other books stay unchanged. Export a backup first if you want to keep your work.</p><div className="modal-actions"><button className="secondary-button" onClick={() => { downloadProject(project); }}>Export backup</button><button className="danger-button" onClick={() => requestNavigation(resetDemo)}>Restore sample</button></div></Modal>}
+  </div>;
+}

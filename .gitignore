@@ -1,0 +1,23 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.sites-runtime/
+.npm-cache/
+.runtime/
+test-results/
+playwright-report/
+
+# Local books, backups, and QA captures can contain private story content.
+/projects/*
+!/projects/README.md
+/docs/
+/exports/
+/backups/
+*-backup.json
+
+# Local configuration and credentials.
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
