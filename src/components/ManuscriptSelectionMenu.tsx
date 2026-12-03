@@ -3,19 +3,20 @@ import { getMarkRange, isTextSelection, type Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { PluginKey, TextSelection, type SelectionBookmark, type Transaction } from '@tiptap/pm/state';
-import { Bold, Check, ChevronDown, Italic, Link2, Link2Off, Search, X } from 'lucide-react';
+import { Bold, Check, ChevronDown, Italic, Link2, Link2Off, Search, Sparkles, X } from 'lucide-react';
 import type { Article } from '../types';
 import './ManuscriptSelectionMenu.css';
 
 interface ManuscriptSelectionMenuProps {
   editor: Editor;
   articles: Article[];
+  onTuneUp: () => void;
 }
 
 const appendToBody = () => document.body;
 
 /** Keep the manuscript selection intact while the author searches the story bible. */
-export function ManuscriptSelectionMenu({ editor, articles }: ManuscriptSelectionMenuProps) {
+export function ManuscriptSelectionMenu({ editor, articles, onTuneUp }: ManuscriptSelectionMenuProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -33,6 +34,7 @@ export function ManuscriptSelectionMenu({ editor, articles }: ManuscriptSelectio
       bold: current.isActive('bold'),
       italic: current.isActive('italic'),
       linked: current.isActive('articleLink'),
+      hasSelection: !current.state.selection.empty,
       articleId: current.getAttributes('articleLink').articleId as string | undefined,
     }),
   });
@@ -201,6 +203,13 @@ export function ManuscriptSelectionMenu({ editor, articles }: ManuscriptSelectio
           <Link2 size={16} /><span>{formatting.linked ? 'Change link' : 'Link article'}</span>
           <ChevronDown size={13} className={pickerOpen ? 'is-open' : undefined} />
         </button>
+        <button type="button" className="manuscript-selection-ai" disabled={!formatting.hasSelection}
+          title={formatting.hasSelection ? 'Suggest an alternative phrasing' : 'Highlight a passage to tune it up'}
+          onMouseDown={event => event.preventDefault()} onClick={() => {
+            closePicker();
+            editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'hide'));
+            onTuneUp();
+          }}><Sparkles size={15} /><span>AI editor tune up</span></button>
         {formatting.linked && <button type="button" aria-label="Remove article link"
           title="Remove link and keep this text unlinked on save"
           onMouseDown={event => event.preventDefault()} onClick={removeLink}>

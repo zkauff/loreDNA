@@ -1,6 +1,6 @@
 # loreDNA proof of concept
 
-A local writing workspace combining a manuscript editor, story bible, and continuity review. Built with React, TypeScript, Vite, and Tiptap. No account, API key, or separate LegendKeeper installation is required.
+A local writing workspace combining a manuscript editor, story bible, and continuity review. Built with React, TypeScript, Vite, and Tiptap. Core writing features need no account, API key, or separate LegendKeeper installation. Optional AI editing uses your own OpenAI API key.
 
 ## Run
 
@@ -23,7 +23,7 @@ npm run build
 npm run preview
 ```
 
-The production build is in `dist/`. `npm run preview` serves it at **http://127.0.0.1:4173/**, including the same local JSON file service. Serving only the static `dist/` folder does not provide book storage. Both servers bind to this computer's loopback interface; this prototype is intended for local use.
+The production build is in `dist/`. `npm run preview` serves it at **http://127.0.0.1:4173/**, including the same local JSON file service. Serving only the static `dist/` folder does not provide book storage or the AI endpoint. Both servers bind to this computer's loopback interface; this prototype is intended for local use.
 
 On systems with Bash, `bash scripts/run.sh` is an optional launcher that installs missing dependencies and starts the development server. Pass `build`, `test`, or `preview` to run those commands.
 
@@ -55,6 +55,22 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 - If two articles share a matching name or alias, that span stays unlinked until the author chooses a target. Manual links keep their chosen target even if the text matches another article. Old saved links are treated as manual.
 - Removing a link explicitly keeps that passage unlinked on later saves. Selecting it and linking manually clears that preference. These choices and automatic link metadata persist in project backups. Automatic links update marks without changing prose, formatting, or the active selection.
 
+## AI editor tune up
+
+Highlight a passage in the manuscript and click **AI editor tune up**, next to **Link article**. Choose **Light polish**, **Tighten**, **More vivid**, or **Natural dialogue**, optionally add your own direction, then click **Suggest rewrite**. Review the original and suggestion together. **Try another** requests a fresh version; **Keep original** dismisses it; **Apply suggestion** replaces only the captured passage. One Undo restores the original, including its formatting and links.
+
+To enable it:
+
+```sh
+cp .env.example .env
+```
+
+Set `OPENAI_API_KEY` in that local file, then restart the development or preview server. `OPENAI_MODEL` defaults to `gpt-6.1-terra` and can be changed to a model available to your account that supports the Responses API and structured outputs. The local server holds the key; the browser never receives it. Never use a `VITE_` prefix for secrets. `.env` files are ignored by Git; the empty `.env.example` is safe to share. API usage is billed to your OpenAI account.
+
+Only clicking **Suggest rewrite** or **Try another** sends content to OpenAI: the selection (up to 6,000 characters), up to 1,200 surrounding characters on each side, your editing direction, and optionally up to four relevant established-canon notes (900 characters each). Matching notes are listed in the dialog and can be excluded. Draft articles and unrelated books are excluded. Suggestions are session-only until applied. Requests use `store: false`; this disables API response retrieval storage, not all provider retention. See the [Responses API documentation](https://developers.openai.com/api/reference/resources/responses/methods/create) and [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+Closing the dialog or cancelling aborts the request. A changed passage invalidates the saved selection, so a late response cannot overwrite different text. Replacement prose is inserted as text, never executable markup. Shared emphasis is retained and automatic article links are refreshed; mixed emphasis and manual links within the rewritten passage may need adjusting. Missing credentials, timeouts, refusals, and API errors leave the manuscript unchanged. No fallback or simulated AI responses are used in the app.
+
 ## Articles and templates
 
 - **New article** in the sidebar always starts blank. The adjacent arrow offers **New character**, **New location**, and any templates you create.
@@ -65,7 +81,7 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 
 ## What the continuity demo actually does
 
-There is **no AI model, external API, account, or LegendKeeper connection**. The visible “Demo engine · local rules” label distinguishes this prototype from a real AI review. Three deterministic rules inspect the actual current content:
+The **Check continuity** feature remains a local rules demo, separate from the OpenAI passage editor. Its visible “Demo engine · local rules” label distinguishes these checks from an AI review. Three deterministic rules inspect the actual current content:
 
 - Mara's explicit eye-color description versus her structured **Eyes** fact.
 - Explicit loss of the brass key followed by use without a recognized recovery (reported as a question).
@@ -79,7 +95,7 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - Pending changes also receive a per-book browser recovery copy. A reload recovers it and retries the file save. Failed saves are visible and prevent switching away; **Try saving again** retries, and export remains available. Closing with pending changes prompts the browser’s unsaved-work warning. Browser recovery depends on available localStorage; it is not a backup.
 - Invalid project files are preserved and reported. Book files are excluded from source control. Back up the `projects/` folder or export individual books. Multiple browser tabs can use the same library, but simultaneous editing of the same book is not conflict-merged; the last successful save wins.
 - JSON backups contain editable chapter HTML, bible articles, facts, links, and author-defined templates. Imports validate the full shape and require confirmation. Text export removes editor link markup and preserves paragraphs. DOCX/EPUB export is not implemented.
-- Reviews are session-only. No manuscript content is transmitted to an AI service. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
+- Continuity reviews are session-only and run locally. Manuscript content is sent to OpenAI only when you request an AI rewrite, as described above. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
 
 ## Structure
 
@@ -90,6 +106,9 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - `src/App.tsx`: workspace, navigation, search, bible editing, review state, import/export controls.
 - `src/components/ManuscriptEditor.tsx`: Tiptap editor, reference marks, evidence decorations.
 - `src/components/ManuscriptSelectionMenu.tsx`: floating formatting toolbar and searchable article picker.
+- `src/components/AiTuneUpDialog.tsx`: editing styles, scoped context, suggestion comparison, and explicit apply/dismiss.
+- `src/lib/tuneUp.ts`: mapped passage anchors, canon selection, safe replacement, and undo boundaries.
+- `server/ai.ts`: server-only OpenAI Responses integration, validation, timeouts, and cancellation.
 - `src/lib/articleMatching.ts`: Unicode-aware name/alias matching and ambiguity handling.
 - `src/lib/articleLinks.ts`: reference marks, unlink preferences, and whole-book link refresh on save.
 - `src/components/ArticleTools.tsx`: article creation, article editor, and template library.
@@ -101,12 +120,12 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 
 ## Deliberate scope
 
-This prototype demonstrates the writing/review loop and a customizable story bible. Adding chapters, article deletion, AI-inferred references, real AI, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
+This prototype demonstrates the writing/review loop and a customizable story bible. Adding chapters, article deletion, AI-inferred references, AI continuity review, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
 
-For a real AI backend, retain revisioned source anchors, separate approved facts from inferred proposals, and evaluate findings against known contradictions and intentional exceptions. Whole-book coverage must be tracked explicitly.
+For a future whole-book AI review, retain revisioned source anchors, separate approved facts from inferred proposals, and evaluate findings against known contradictions and intentional exceptions. Whole-book coverage must be tracked explicitly.
 
 ## Verification
 
-`npm test` runs 106 regression tests covering continuity rules, Unicode and ambiguous name matching, article links, template independence, legacy backups, separate book files, atomic writes, request validation, browser migration, and failed-save recovery. `npm run build` runs strict TypeScript checks and creates the production bundle.
+`npm test` runs regression tests covering continuity rules, Unicode and ambiguous name matching, article links, template independence, legacy backups, separate book files, atomic writes, request validation, browser migration, failed-save recovery, safe AI request handling, selection anchoring, and undoable passage replacement. AI tests mock OpenAI; they do not make paid requests. `npm run build` runs strict TypeScript checks and creates the production bundle.
 
 The main writing, library, template, linking, import/export, and review flows have also been checked in desktop and mobile browsers. Local QA exports and screenshots are intentionally excluded from the repository because they can contain story content.

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -6,6 +6,8 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Redo2, Undo2 } from 'lucide-react';
 import { manuscriptExtensions, parseManuscript, reconcileArticleLinks } from '../lib/articleLinks';
 import { ManuscriptSelectionMenu } from './ManuscriptSelectionMenu';
+import { AiTuneUpDialog } from './AiTuneUpDialog';
+import { capturePassage, type SelectedPassage } from '../lib/tuneUp';
 import type { Article, Scene } from '../types';
 
 const evidenceHighlightKey = new PluginKey<DecorationSet>('evidenceHighlight');
@@ -74,6 +76,7 @@ export function ManuscriptEditor({
   focusToken,
 }: ManuscriptEditorProps) {
   const sectionRef = useRef<HTMLElement>(null);
+  const [tuneUpPassage, setTuneUpPassage] = useState<SelectedPassage | null>(null);
   // Refs keep editor callbacks current without reconstructing the editor on each save.
   const latest = useRef({ scene, articles, onChange, onOpenArticle, onFocusScene });
   latest.current = { scene, articles, onChange, onOpenArticle, onFocusScene };
@@ -199,11 +202,14 @@ export function ManuscriptEditor({
         >
           <Redo2 size={14} aria-hidden="true" />
         </button>
-        <span className="selection-toolbar-hint">Select text to format or link</span>
+        <span className="selection-toolbar-hint">Select text to format, link, or tune up</span>
       </div>
 
       <EditorContent editor={editor} />
-      {editor && <ManuscriptSelectionMenu editor={editor} articles={articles} />}
+      {editor && <ManuscriptSelectionMenu editor={editor} articles={articles}
+        onTuneUp={() => setTuneUpPassage(capturePassage(editor.state))} />}
+      {editor && tuneUpPassage && <AiTuneUpDialog editor={editor} passage={tuneUpPassage} articles={articles}
+        onClose={() => setTuneUpPassage(null)} />}
     </section>
   );
 }

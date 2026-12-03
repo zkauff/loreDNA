@@ -16,6 +16,7 @@
 
 .manuscript-selection-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   padding: 5px;
@@ -58,6 +59,8 @@
 }
 
 .manuscript-selection-link .is-open { transform: rotate(180deg); }
+.manuscript-selection-actions .manuscript-selection-ai { background: #edf2e5; color: #496b3f; }
+.manuscript-selection-actions button:disabled { opacity: .45; cursor: not-allowed; }
 
 .manuscript-link-picker {
   width: 320px;
