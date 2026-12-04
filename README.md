@@ -38,7 +38,7 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 1. Read and edit **The Salt Archive**, a fictional three-chapter manuscript, in continuous or chapter view. Bold, italic, undo, and redo work.
 2. Click a linked character or place to inspect its bible article. Select manuscript text to reveal a floating bold/italic/link toolbar; **Link article** opens a searchable article picker.
 3. Open the story bible, follow its related articles and chapter backlinks, and edit an article's name, type, aliases, summary, prose, fields, connections, and canon status. Use **Save article** to keep changes.
-4. Click **Check continuity**. The seeded project returns three findings, each with source passages. Click evidence to open the article or highlight the manuscript paragraph. Mark a deliberate exception **intentional**, or restore it later.
+4. Click **Check continuity**. The seeded project returns three findings from its story bible facts, each with source passages. Click evidence to open the article or highlight the manuscript paragraph. Mark a deliberate exception **intentional**, or restore it later.
 5. Change “Mara’s brown eyes” to “Mara’s grey eyes” in chapter one. The review becomes stale; rerunning the check removes that finding. Changing the character article's Eyes fact also changes the check's result.
 6. Search with the sidebar control or Ctrl/Cmd+K. Use focus mode to hide the surrounding panels; Escape restores them.
 7. Use the sidebar export icon for a plain-text manuscript, complete JSON backup, or backup restoration. Restoring a backup or resetting the sample explicitly asks before replacing the current project.
@@ -84,13 +84,9 @@ Font sizes, paragraph settings, lists, and page breaks survive autosave and JSON
 
 Highlight a passage in the manuscript and click **AI editor tune up**, next to **Link article**. Choose **Light polish**, **Tighten**, **More vivid**, or **Natural dialogue**, optionally add your own direction, then click **Suggest rewrite**. Review the original and suggestion together. **Try another** requests a fresh version; **Keep original** dismisses it; **Apply suggestion** replaces only the captured passage. One Undo restores the original, including its formatting and links.
 
-To enable it:
+To enable it, click the key icon (**AI settings**) in the top bar, or use the setup box in the tune-up dialog, and paste your OpenAI API key. loreDNA checks the key against the selected model with OpenAI, then saves `OPENAI_API_KEY` (and `OPENAI_MODEL`, if you change it) to `.env` in the loreDNA folder, created with owner-only permissions. A rejected key or unavailable model is not saved. **Remove** blanks the key in `.env`. Changes take effect immediately; no restart is needed. You can also edit `.env` by hand (`cp .env.example .env`); the server rereads it on each request. A key set in the environment that starts loreDNA is used when `.env` has none.
 
-```sh
-cp .env.example .env
-```
-
-Set `OPENAI_API_KEY` in that local file, then restart the development or preview server. `OPENAI_MODEL` defaults to `gpt-6.1-terra` and can be changed to a model available to your account that supports the Responses API and structured outputs. The local server holds the key; the browser never receives it. Never use a `VITE_` prefix for secrets. `.env` files are ignored by Git; the empty `.env.example` is safe to share. API usage is billed to your OpenAI account.
+`OPENAI_MODEL` defaults to `gpt-6.1-terra` and can be any model available to your account that supports the Responses API and structured outputs. The local server holds the key; the browser only ever sees its last four characters. Vite's own `.env` loading is turned off (`envDir: false`) so saving a key does not restart the server or reload the page; never use a `VITE_` prefix for secrets. `.env` files are ignored by Git; the empty `.env.example` is safe to share. API usage is billed to your OpenAI account.
 
 Only clicking **Suggest rewrite** or **Try another** sends content to OpenAI: the selection (up to 6,000 characters), up to 1,200 surrounding characters on each side, your editing direction, and optionally up to four relevant established-canon notes (900 characters each). Matching notes are listed in the dialog and can be excluded. Draft articles and unrelated books are excluded. Suggestions are session-only until applied. Requests use `store: false`; this disables API response retrieval storage, not all provider retention. See the [Responses API documentation](https://developers.openai.com/api/reference/resources/responses/methods/create) and [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
 
@@ -101,18 +97,21 @@ Closing the dialog or cancelling aborts the request. A changed passage invalidat
 - **New article** in the sidebar always starts blank. The adjacent arrow offers **New character**, **New location**, and any templates you create.
 - Open **Templates** in the story bible to create, edit, duplicate, or delete a template. Choose its name, article type, field labels, default values, and optional starter text. Types are unrestricted: Spell, Relationship, Organization, or anything else the author needs.
 - Templates copy their starting content into each new article. Editing or deleting a template does not modify existing articles. **Save as template** turns an existing article's type, fields, and text into another starting point; it does not inherit identity, aliases, connections, or canon status.
-- New articles begin as **Draft**. Promote them to **Established canon** in the article editor. The sample fact and world-rule checks exclude draft entries; the manuscript possession check is independent of bible status. Custom types and fields are editable but do not add new AI checks to the limited demo engine.
+- New articles begin as **Draft**. Promote them to **Established canon** in the article editor. Continuity checks compare the manuscript only with canon articles' facts; drafts are still used to notice a description that changes between chapters. Possession checks apply to any article whose type names an object (Object, Item, Weapon, Artifact, Relic, Tool…).
 - Article and template forms require an explicit save. Unsaved changes are protected when navigating away or closing their editor. Saved project changes persist to the local book file automatically, with browser recovery for pending changes. Templates are included in JSON project backups, and older backups without templates or canon status remain supported.
 
-## What the continuity demo actually does
+## What the continuity check does
 
-The **Check continuity** feature remains a local rules demo, separate from the OpenAI passage editor. Its visible “Demo engine · local rules” label distinguishes these checks from an AI review. Three deterministic rules inspect the actual current content:
+**Check continuity** always runs story bible checks on this computer, driven by your own articles rather than the sample book:
 
-- Mara's explicit eye-color description versus her structured **Eyes** fact.
-- Explicit loss of the brass key followed by use without a recognized recovery (reported as a question).
-- An explicit memory-restoration passage versus saltbinding's structured **Memory** rule.
+- **Eye and hair color.** “Elena’s green eyes” or “Tomas had black hair” is compared with a canon fact labelled *Eyes*, *Eye color* or *Hair*, or with a fact that describes it (“Appearance: red hair, a scar”). Close synonyms count as a match (auburn/red, silver/grey). With no fact, a description that differs from the first one in the manuscript is raised as a question.
+- **Lost objects.** For object-type articles: lost, destroyed, or thrown into/away, then used (“drew the Sunblade”, “unlocked … with the key”) before any recovery. Reported as a question.
+- **“Cannot” rules.** Any canon fact like “Veilcraft cannot heal mortal wounds” is checked against sentences that name the subject, use that verb, and mention the same thing, unless the sentence is negated or hypothetical. Reported as a question.
+- **Deaths.** A canon character whose *Status*, *Fate*, or similar fact says dead, who later speaks or acts. The death point comes from “chapter 12” in the fact, “before the story”, or the first “X died” / “X was killed” sentence in the manuscript. Memories, dreams, and letters are ignored.
 
-Rules recognize specific phrases and do not understand arbitrary prose, unreliable narration, flashbacks, or inferred off-page events. Fixing a rule's trigger is not evidence that the whole story is consistent. Chapter checks use the other chapters for context but report affected passages only within the selected scope. Review coverage, time, and stale state are shown. Intentional exceptions apply to that review; rerunning produces a fresh review.
+These are pattern checks on explicit sentences; they do not understand pronouns, implication, or off-page events. Adding facts to your articles is the best way to widen what they catch.
+
+**Also run an AI review** (in the Review panel, once a key is set) sends the chapters in scope to OpenAI for a broader reading: timelines, travel, relationships, knowledge, and anything else the rules miss. Each request includes the chapters under review, as much of the preceding text as fits for context, and canon articles those chapters mention, plus every world-rule-like article; draft articles are never sent. Long books are split into several requests of up to about 150,000 characters each, with progress shown and a **Cancel review** button. Every AI finding must quote its evidence; the server discards findings whose quotes are not found verbatim (allowing for curly quotes and spacing) in the text that was sent, or that cite only context chapters. AI findings carry an **AI** label and skip passages a story bible check already reported. If the AI fails partway, the panel says so and keeps the story bible findings. Requests use `store: false`. Chapter checks use the other chapters for context but report affected passages only within the selected scope. Review coverage, time, and stale state are shown. Intentional exceptions apply to that review; rerunning produces a fresh review.
 
 ## Data and persistence
 
@@ -120,7 +119,7 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - Pending changes also receive a per-book browser recovery copy. A reload recovers it and retries the file save. Failed saves are visible and prevent switching away; **Try saving again** retries, and export remains available. Closing with pending changes prompts the browser’s unsaved-work warning. Browser recovery depends on available localStorage; it is not a backup.
 - Invalid project files are preserved and reported. Book files are excluded from source control. Back up the `projects/` folder or export individual books. Multiple browser tabs and Storyforge can use the same library. Saves require the last read revision; a conflict preserves the browser draft and rejects the stale save. Edits are not automatically merged. Use Load latest saved book after exporting unsaved work to resolve a conflict.
 - JSON backups contain editable chapter HTML, bible articles, facts, links, and author-defined templates. Imports validate the full shape and require confirmation. Text export removes editor link markup and preserves paragraphs. DOCX/EPUB export is not implemented.
-- Continuity reviews are session-only and run locally. Manuscript content is sent to OpenAI only when you request an AI rewrite, as described above. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
+- Continuity reviews are session-only. Story bible checks run locally. Manuscript content is sent to OpenAI only when you request an AI rewrite or turn on **Also run an AI review**, as described above. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
 
 ## Structure
 
@@ -133,7 +132,11 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - `src/components/ManuscriptSelectionMenu.tsx`: floating formatting toolbar and searchable article picker.
 - `src/components/AiTuneUpDialog.tsx`: editing styles, scoped context, suggestion comparison, and explicit apply/dismiss.
 - `src/lib/tuneUp.ts`: mapped passage anchors, canon selection, safe replacement, and undo boundaries.
-- `server/ai.ts`: server-only OpenAI Responses integration, validation, timeouts, and cancellation.
+- `server/ai.ts`: server-only OpenAI Responses integration (tune-ups, continuity review, key verification), validation, quote verification, timeouts, and cancellation.
+- `server/envStore.ts`: reads and atomically updates the OpenAI settings in `.env`.
+- `src/components/AiSettings.tsx`: AI settings dialog, key form, and shared AI status.
+- `src/lib/aiContinuity.ts`: splits a review into bounded AI requests and labels AI findings.
+- `src/lib/quotes.ts`: tolerant quote matching that returns the exact source text.
 - `src/lib/articleMatching.ts`: Unicode-aware name/alias matching and ambiguity handling.
 - `src/lib/articleLinks.ts`: reference marks, unlink preferences, and whole-book link refresh on save.
 - `src/components/ArticleTools.tsx`: article creation, article editor, and template library.
@@ -141,15 +144,15 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - `src/components/BibleNavigator.tsx`: type groups, page tree, pins, filters, move picker, breadcrumbs and page explorer.
 - `src/lib/bibleOrganization.ts`: hierarchy validation, safe subtree moves, search and tag normalization.
 - `src/data.ts`: fictional manuscript and seven interconnected bible articles.
-- `src/lib/continuity.ts`: sample checks, reference detection, text extraction, revision fingerprint.
+- `src/lib/continuity.ts`: story bible continuity checks, reference detection, text extraction, revision fingerprint.
 - `src/lib/storage.ts`: defensive persistence, validated backup parsing, and downloads.
 - `tests/`: continuity, source-linking, and storage/export regression tests.
 
 ## Deliberate scope
 
-This prototype demonstrates the writing/review loop and a customizable story bible. Adding chapters, article deletion, AI-inferred references, AI continuity review, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
+This prototype demonstrates the writing/review loop and a customizable story bible. Article deletion, AI-inferred references, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
 
-For a future whole-book AI review, retain revisioned source anchors, separate approved facts from inferred proposals, and evaluate findings against known contradictions and intentional exceptions. Whole-book coverage must be tracked explicitly.
+The AI continuity review has no evaluation set yet: it has not been measured against known contradictions or intentional exceptions, and intentional marks are not remembered between reviews.
 
 ## Verification
 

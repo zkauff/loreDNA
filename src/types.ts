@@ -1,3 +1,5 @@
+import type { ContinuityCategory } from './lib/ai';
+
 /** Authors can define their own article types, such as Spell or Relationship. */
 export type ArticleKind = string;
 
@@ -65,11 +67,13 @@ export interface Evidence {
 export interface Finding {
   id: string;
   title: string;
-  category: 'Fact conflict' | 'Possession' | 'World rule';
+  category: ContinuityCategory;
   severity: 'conflict' | 'question';
   description: string;
   evidence: Evidence[];
   suggestion: string;
+  /** Local rule checks or the optional AI review. Older saved findings have none. */
+  source?: 'rules' | 'ai';
 }
 
 export interface Review {
@@ -78,4 +82,6 @@ export interface Review {
   sceneIds: string[];
   findings: Finding[];
   dismissedIds: string[];
+  /** Present when the AI review was requested for this check. */
+  ai?: { model: string; requests: number; completed: number; error?: string };
 }

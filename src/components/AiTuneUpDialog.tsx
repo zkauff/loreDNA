@@ -4,10 +4,11 @@ import type { Editor } from '@tiptap/core';
 import type { Transaction } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import { Check, LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
-import { AI_LIMITS, TUNE_UP_MODES, getAiStatus, suggestTuneUp, type AiStatus, type TuneUpMode, type TuneUpSuggestion } from '../lib/ai';
+import { AI_LIMITS, TUNE_UP_MODES, suggestTuneUp, type TuneUpMode, type TuneUpSuggestion } from '../lib/ai';
 import { applyPassageRewrite, mapPassage, relevantCanon, type SelectedPassage } from '../lib/tuneUp';
 import type { Article } from '../types';
 import { Modal } from './Modal';
+import { AiKeyForm, useAiStatus } from './AiSettings';
 import './AiTuneUpDialog.css';
 
 export function AiTuneUpDialog({ editor, passage, articles, onClose }: {
@@ -16,9 +17,7 @@ export function AiTuneUpDialog({ editor, passage, articles, onClose }: {
   const [mode, setMode] = useState<TuneUpMode>('polish');
   const [direction, setDirection] = useState('');
   const [includeCanon, setIncludeCanon] = useState(true);
-  const [status, setStatus] = useState<AiStatus | null>(null);
-  const [statusAttempt, setStatusAttempt] = useState(0);
-  const [statusLoading, setStatusLoading] = useState(true);
+  const { status, loading: statusLoading, error: statusError, refresh: refreshStatus } = useAiStatus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [suggestion, setSuggestion] = useState<TuneUpSuggestion | null>(null);
@@ -29,15 +28,6 @@ export function AiTuneUpDialog({ editor, passage, articles, onClose }: {
   const directionId = useId();
   const canon = relevantCanon(passage, articles);
   const tooLong = passage.text.length > AI_LIMITS.selection;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setStatusLoading(true);
-    getAiStatus(controller.signal).then(result => { if (!controller.signal.aborted) setStatus(result); })
-      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not check AI setup.'); })
-      .finally(() => { if (!controller.signal.aborted) setStatusLoading(false); });
-    return () => controller.abort();
-  }, [statusAttempt]);
 
   useEffect(() => {
     const track = ({ transaction }: { transaction: Transaction }) => {
@@ -115,13 +105,12 @@ export function AiTuneUpDialog({ editor, passage, articles, onClose }: {
     </div>
     {!statusLoading && status && !status.configured && <div className="ai-setup" role="status">
       <strong>Connect OpenAI to start editing</strong>
-      <p>Copy <code>.env.example</code> to <code>.env</code> in the loreDNA folder, add your <code>OPENAI_API_KEY</code>, then restart the local server. The browser never receives your key.</p>
-      <button type="button" onClick={() => { setError(''); setStatusAttempt(value => value + 1); }}><RefreshCw size={13} /> Check setup again</button>
+      <AiKeyForm status={status} />
     </div>}
     {tooLong && <p className="ai-error" role="alert">Select a shorter passage (up to 6,000 characters) to tune up.</p>}
     {stale && <p className="ai-error" role="alert">This passage changed while the editor was open. Close this window and select it again.</p>}
-    {error && <div className="ai-error" role="alert">{error}
-      {!status && <button type="button" onClick={() => { setError(''); setStatusAttempt(value => value + 1); }}>Retry connection</button>}
+    {(error || (!status && statusError)) && <div className="ai-error" role="alert">{error || statusError}
+      {!status && <button type="button" onClick={() => { setError(''); refreshStatus(); }}>Retry connection</button>}
     </div>}
     <p className="ai-disclosure">{statusLoading ? 'Checking AI setup…' : 'Powered by OpenAI.'} Suggesting sends this selection, nearby prose{includeCanon && canon.length ? ', and the listed canon notes' : ''} to OpenAI. Nothing changes until you apply it.</p>
     </div>

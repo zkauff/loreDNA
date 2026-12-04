@@ -56,11 +56,11 @@ describe('article references and backlinks', () => {
   });
 });
 
-describe('the explicitly limited continuity demo', () => {
+describe('story bible continuity checks on the sample book', () => {
   it('finds the three seeded issues and quotes current evidence', () => {
     const findings = analyzeContinuity(seedProject);
     expect(findings.map(finding => finding.category)).toEqual(['Fact conflict', 'Possession', 'World rule']);
-    expect(findings.filter(finding => finding.severity === 'question')).toHaveLength(1);
+    expect(findings.map(finding => finding.severity)).toEqual(['conflict', 'question', 'question']);
     for (const finding of findings) {
       for (const evidence of finding.evidence) {
         if (evidence.sceneId) {
