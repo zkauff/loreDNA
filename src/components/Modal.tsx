@@ -9,6 +9,9 @@ export function Modal({ title, children, onClose, className = '' }: {
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    // React's autoFocus runs while the dialog is still closed, so showModal() would otherwise
+    // land on the close button. Start typing in the dialog's first text field instead.
+    element?.querySelector<HTMLElement>('input:not([type=hidden],[type=checkbox],[type=radio],[type=color],:disabled), textarea:not(:disabled)')?.focus();
     return () => element?.close();
   }, []);
   return <dialog ref={dialog} className={`modal ${className}`} aria-label={title}

@@ -37,3 +37,15 @@ export function deleteChapter(scenes: Scene[], id: string): Scene[] {
   if (scenes.length < 2 || !scenes.some(scene => scene.id === id)) return scenes;
   return renumber(scenes.filter(scene => scene.id !== id));
 }
+
+/** Place a chapter at a new position (0-based, measured before removal), e.g. from drag and drop. */
+export function reorderChapter(scenes: Scene[], id: string, toIndex: number): Scene[] {
+  const from = scenes.findIndex(scene => scene.id === id);
+  if (from < 0) return scenes;
+  const target = Math.max(0, Math.min(scenes.length, Math.trunc(toIndex)));
+  const insertAt = target > from ? target - 1 : target;
+  if (insertAt === from) return scenes;
+  const next = scenes.filter(scene => scene.id !== id);
+  next.splice(insertAt, 0, scenes[from]);
+  return renumber(next);
+}

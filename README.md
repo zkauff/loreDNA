@@ -40,12 +40,14 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 3. Open the story bible, follow its related articles and chapter backlinks, and edit an article's name, type, aliases, summary, prose, fields, connections, and canon status. Use **Save article** to keep changes.
 4. Click **Check continuity**. The seeded project returns three findings from its story bible facts, each with source passages. Click evidence to open the article or highlight the manuscript paragraph. Mark a deliberate exception **intentional**, or restore it later.
 5. Change “Mara’s brown eyes” to “Mara’s grey eyes” in chapter one. The review becomes stale; rerunning the check removes that finding. Changing the character article's Eyes fact also changes the check's result.
-6. Search with the sidebar control or Ctrl/Cmd+K. Use focus mode to hide the surrounding panels; Escape restores them.
+6. Search with the sidebar control or Ctrl/Cmd+K. Chapter results show a highlighted excerpt and match count; arrow keys and Enter choose a result, which opens and highlights that passage. Use focus mode (Ctrl/Cmd+.) to hide the surrounding panels; Escape restores them. Ctrl/Cmd+/ lists every keyboard shortcut.
 7. Use the sidebar export icon for a plain-text manuscript, complete JSON backup, or backup restoration. Restoring a backup or resetting the sample explicitly asks before replacing the current project.
 
 ## Your book library
 
 - Click the book cover/title at the upper left to open **Your books**. The menu shows each book’s cover, title, subtitle, chapter/word counts, and a check on the current book. Search by title or subtitle. Arrow keys navigate, Enter selects, and Escape or clicking outside closes the menu.
+- **Book details** in the book menu, or the settings icon beside the manuscript title, renames the current book or changes its subtitle. The book file keeps its original name.
+- Each book reopens where you left it in this browser: manuscript or bible, the selected chapter and article, and continuous or chapter view.
 - Covers are solid colors. Use **Book color** in the book menu to pick a swatch or a custom color for the current book; it autosaves with the project and travels with JSON backups. You can also choose a color when creating a book.
 - **New book** starts a separate manuscript with one blank chapter, an empty story bible, and independent starter templates. **Import book** adds an existing JSON backup as another book without replacing any current book.
 - Books live as individual JSON files in `projects/`. The application displays their titles, never file paths. You can also add valid backups to that folder while the app is closed and reload. See `projects/README.md` for filename requirements.
@@ -54,6 +56,8 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 - Export/restore and sample reset apply only to the current book. To add a backup without replacing anything, use **Import book** in the book menu.
 
 ## Organizing the story bible
+
+- **Delete** on an article asks first and says what will change: its subpages move up to its parent, other articles' connections to it are removed, and manuscript links to it become plain text. Prose is never changed. Deletion cannot be undone; export a backup first if you might want it back.
 
 - **By type** groups existing articles automatically into collapsible sections. **Pages** shows a nested hierarchy. Both views sort names alphabetically; each book remembers its view and expanded sections in this browser.
 - **Move** on an article opens a searchable parent-page picker. Choose **Top level** to remove its parent. You can also drag a sidebar page onto another page, or onto the page-count row to move it to the top level. A branch keeps all its subpages and story connections; cycles and parents outside the book are rejected.
@@ -73,6 +77,8 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 - Removing a link explicitly keeps that passage unlinked on later saves. Selecting it and linking manually clears that preference. These choices and automatic link metadata persist in project backups. Automatic links update marks without changing prose, formatting, or the active selection.
 
 ## Manuscript editor
+
+Drag chapters in the sidebar to reorder them, or use the pencil for details, order and deletion. In **Chapter** view, previous/next buttons at the end of each chapter move through the book. The status bar shows the current chapter's word count and how many words the book has gained or lost since you opened it. Saving is automatic; Ctrl/Cmd+S saves immediately.
 
 The chapter toolbar provides bold, italic, underline, strikethrough, 8–72 pt text, alignment, bulleted and numbered lists, block quotes, and line spacing. Paragraphs start with a half-inch first-line indent; toggle it off for individual paragraphs. Lists and centered/right-aligned paragraphs do not indent. New paragraphs inherit the current settings. The reset formatting button restores 12 pt text and 1.5 spacing while keeping article links. Standard keyboard shortcuts work, including Ctrl/Cmd+B, I, U, Z and Shift+Z.
 
@@ -143,6 +149,10 @@ These are pattern checks on explicit sentences; they do not understand pronouns,
 - `src/lib/articles.ts`: blank articles, starter templates, and independent content copies.
 - `src/components/BibleNavigator.tsx`: type groups, page tree, pins, filters, move picker, breadcrumbs and page explorer.
 - `src/lib/bibleOrganization.ts`: hierarchy validation, safe subtree moves, search and tag normalization.
+- `src/lib/articleDeletion.ts`: safe article deletion (reparenting, connection cleanup, manuscript unlinking).
+- `src/lib/search.ts`: story search with per-chapter match counts and passage excerpts.
+- `src/lib/workspaceState.ts`: per-book, browser-only memory of where the author left off.
+- `src/components/WorkspaceDialogs.tsx`: book details, article deletion, and keyboard shortcut dialogs.
 - `src/data.ts`: fictional manuscript and seven interconnected bible articles.
 - `src/lib/continuity.ts`: story bible continuity checks, reference detection, text extraction, revision fingerprint.
 - `src/lib/storage.ts`: defensive persistence, validated backup parsing, and downloads.
@@ -150,7 +160,7 @@ These are pattern checks on explicit sentences; they do not understand pronouns,
 
 ## Deliberate scope
 
-This prototype demonstrates the writing/review loop and a customizable story bible. Article deletion, AI-inferred references, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
+This prototype demonstrates the writing/review loop and a customizable story bible. AI-inferred references, accounts, server synchronization, multi-user editing, timeline/graph views, and production-grade long-document performance are future work. Link hover previews currently use text tooltips.
 
 The AI continuity review has no evaluation set yet: it has not been measured against known contradictions or intentional exceptions, and intentional marks are not remembered between reviews.
 
