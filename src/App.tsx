@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, BookMarked, Search, ChevronDown, ChevronRight, PanelLeftOpen, Maximize2, Minimize2, Sparkles, FileText, MapPin, Users, KeyRound, Orbit, Check, CheckCheck, Download, Upload, RotateCcw, X, Link2, Clock3, Leaf, Pencil, Library, AlertTriangle, CircleHelp, LoaderCircle, ExternalLink, Layers, Copy } from 'lucide-react';
+import { BookOpen, BookMarked, Search, ChevronDown, ChevronRight, PanelLeftOpen, Maximize2, Minimize2, Sparkles, FileText, MapPin, Users, KeyRound, Orbit, Check, CheckCheck, Download, Upload, RotateCcw, X, Link2, Clock3, Leaf, Pencil, Library, AlertTriangle, CircleHelp, LoaderCircle, ExternalLink, Layers, Copy, Plus } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { FolderInput, Pin, Plus } from 'lucide-react';
+import { FolderInput, Pin } from 'lucide-react';
 import { seedProject } from './data';
 import { ManuscriptEditor } from './components/ManuscriptEditor';
 import { Modal } from './components/Modal';
+import { ChapterDialog } from './components/ChapterDialog';
+import { addChapter, deleteChapter, moveChapter, updateChapter, type ChapterDetails } from './lib/chapters';
 import { ArticleCreateMenu, ArticleEditor, NewArticleDialog, TemplateManager } from './components/ArticleTools';
 import { BibleBreadcrumbs, BibleContext, BibleNavigator, MoveArticleDialog } from './components/BibleNavigator';
 import { articleMatches, moveArticle, sortedArticles } from './lib/bibleOrganization';
@@ -55,6 +57,8 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   const [resetOpen, setResetOpen] = useState(false);
   const [editArticle, setEditArticle] = useState(false);
   const [newArticleOpen, setNewArticleOpen] = useState(false);
+  // null: closed; 'new': creating; otherwise the id of the chapter being edited.
+  const [chapterDialog, setChapterDialog] = useState<string | null>(null);
   const [creationTemplate, setCreationTemplate] = useState<ArticleTemplate>();
   const [creationParentId, setCreationParentId] = useState<string | null>(null);
   const [movingArticleId, setMovingArticleId] = useState<string | null>(null);
@@ -189,6 +193,25 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   function startArticle(template?: ArticleTemplate, parentId: string | null = null) {
     requestNavigation(() => { setEditArticle(false); setCreationTemplate(template); setCreationParentId(parentId); setNewArticleOpen(true); setSidebarOpen(false); });
   }
+  function saveChapter(details: ChapterDetails) {
+    if (chapterDialog === 'new') {
+      const id = crypto.randomUUID();
+      setProject(p => ({ ...p, scenes: addChapter(p.scenes, id, details, scene.id) }));
+      jumpToScene(id);
+    } else if (chapterDialog) setProject(p => ({ ...p, scenes: updateChapter(p.scenes, chapterDialog, details) }));
+    setChapterDialog(null);
+  }
+  function removeChapter(id: string) {
+    const index = project.scenes.findIndex(s => s.id === id);
+    const remaining = deleteChapter(project.scenes, id);
+    if (remaining === project.scenes) return;
+    // Findings may cite the removed chapter, so discard the whole review.
+    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    setReview(null); setChecking(false); setFocusEvidence(null);
+    setProject(p => ({ ...p, scenes: deleteChapter(p.scenes, id) }));
+    setSelectedSceneId(remaining[Math.min(index, remaining.length - 1)].id);
+    setChapterDialog(null);
+  }
   function addArticle(created: Article) {
     setProject(p => ({ ...p, articles: [...p.articles, creationParentId ? { ...created, parentId: creationParentId } : created] }));
     setArticleId(created.id); setView('bible'); setInspector('context'); setNewArticleOpen(false); setEditArticle(true); setArticleDirty(false); setFocusMode(false);
@@ -270,8 +293,8 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       <nav className="primary-nav" aria-label="Workspace"><button className={view === 'manuscript' ? 'active' : ''} onClick={() => requestNavigation(() => { setView('manuscript'); setEditArticle(false); setSidebarOpen(false); })}><BookOpen size={18} />Manuscript<span className="nav-count">{project.scenes.length}</span></button><button className={view === 'bible' ? 'active' : ''} onClick={() => { setView('bible'); setSidebarOpen(false); }}><Library size={18} />Story bible<span className="nav-count">{project.articles.length}</span></button></nav>
       <div className="sidebar-scroll">
         {view === 'manuscript' && <>
-        <div className="section-label"><span>THE MANUSCRIPT</span><BookMarked size={13} /></div>
-        <div className="chapter-list">{project.scenes.map(s => <button key={s.id} className={`chapter-link ${view === 'manuscript' && s.id === scene.id ? 'selected' : ''}`} onClick={() => jumpToScene(s.id)}><span className="chapter-number">{String(s.chapter).padStart(2, '0')}</span><span><strong>{s.title}</strong><small>{wordCount(s.html).toLocaleString()} words</small></span>{s.id === scene.id && view === 'manuscript' && <span className="selection-dot" />}</button>)}</div>
+        <div className="section-label"><span>THE MANUSCRIPT</span><button className="icon-button" aria-label="Add chapter" title="Add chapter after the current one" onClick={() => requestNavigation(() => { setEditArticle(false); setSidebarOpen(false); setChapterDialog('new'); })}><Plus size={15} /></button></div>
+        <div className="chapter-list">{project.scenes.map(s => <div className="chapter-row" key={s.id}><button className={`chapter-link ${view === 'manuscript' && s.id === scene.id ? 'selected' : ''}`} onClick={() => jumpToScene(s.id)}><span className="chapter-number">{String(s.chapter).padStart(2, '0')}</span><span><strong>{s.title}</strong><small>{wordCount(s.html).toLocaleString()} words</small></span>{s.id === scene.id && view === 'manuscript' && <span className="selection-dot" />}</button><button className="icon-button chapter-edit" aria-label={`Edit chapter ${s.chapter}: ${s.title}`} title="Chapter details, order, delete" onClick={() => { setSidebarOpen(false); setChapterDialog(s.id); }}><Pencil size={13} /></button></div>)}</div>
         </>}
         <div className="section-label bible-label"><span>YOUR STORY BIBLE</span><button className="icon-button" aria-label="Manage article templates" title="Manage templates" onClick={manageTemplates}><Layers size={15} /></button></div><ArticleCreateMenu templates={templates} onCreate={startArticle} onManage={manageTemplates} />
         <BibleNavigator key={`${activeId}-${projectGeneration}`} articles={project.articles} selectedId={view === 'bible' ? article?.id : undefined} bookId={activeId} query={bibleQuery} onQuery={setBibleQuery} onOpen={id => openArticle(id, true)} onPin={pinArticle} onMove={relocateArticle} />
@@ -342,6 +365,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       <footer className="statusbar"><span><span className="status-dot" />{view === 'manuscript' ? `Chapter ${scene.chapter} of ${project.scenes.length}` : article ? `${article.kind} · ${article.name}` : 'Your story bible'}</span><span>{words.toLocaleString()} words<span className="status-divider">|</span>Local proof of concept</span></footer>
     </div>
 
+    {chapterDialog && <ChapterDialog key={chapterDialog} scene={project.scenes.find(s => s.id === chapterDialog)} total={project.scenes.length} onSave={saveChapter} onMove={offset => setProject(p => ({ ...p, scenes: moveChapter(p.scenes, chapterDialog, offset) }))} onDelete={() => removeChapter(chapterDialog)} onClose={() => setChapterDialog(null)} />}
     {newBookOpen && <NewBookDialog onCreate={createBook} onClose={() => setNewBookOpen(false)} />}
     {newArticleOpen && <NewArticleDialog templates={templates} initialTemplate={creationTemplate} parentName={project.articles.find(a => a.id === creationParentId)?.name} onCreate={addArticle} onClose={() => setNewArticleOpen(false)} />}
     {movingArticle && <MoveArticleDialog article={movingArticle} articles={project.articles} onMove={parentId => relocateArticle(movingArticle.id, parentId)} onClose={() => setMovingArticleId(null)} />}

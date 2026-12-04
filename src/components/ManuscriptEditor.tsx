@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -165,11 +165,12 @@ export function ManuscriptEditor({
         </div>
         <h2 id={`scene-title-${scene.id}`}>{scene.title}</h2>
         <div className="scene-meta">
-          <span title="Point of view">{scene.pov}</span>
-          <span aria-hidden="true">·</span>
-          <span title="Location">{scene.location}</span>
-          <span aria-hidden="true">·</span>
-          <span title="Story time">{scene.storyTime}</span>
+          {([['Point of view', scene.pov], ['Location', scene.location], ['Story time', scene.storyTime]] as const)
+            .filter(([, value]) => value)
+            .map(([label, value], index) => <Fragment key={label}>
+              {index > 0 && <span aria-hidden="true">·</span>}
+              <span title={label}>{value}</span>
+            </Fragment>)}
         </div>
       </header>
 
