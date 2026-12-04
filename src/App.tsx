@@ -6,6 +6,9 @@ import { seedProject } from './data';
 import { ManuscriptEditor } from './components/ManuscriptEditor';
 import { Modal } from './components/Modal';
 import { ChapterDialog } from './components/ChapterDialog';
+import { AiSettingsDialog, useAiStatus } from './components/AiSettings';
+import { reviewContinuityWithAi } from './lib/ai';
+import { continuityBatches, toReviewFindings } from './lib/aiContinuity';
 import { addChapter, deleteChapter, moveChapter, updateChapter, type ChapterDetails } from './lib/chapters';
 import { ArticleCreateMenu, ArticleEditor, NewArticleDialog, TemplateManager } from './components/ArticleTools';
 import { BibleBreadcrumbs, BibleContext, BibleNavigator, MoveArticleDialog } from './components/BibleNavigator';
@@ -47,6 +50,12 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   const [review, setReview] = useState<Review | null>(null);
   const [checking, setChecking] = useState(false);
   const reviewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewAbort = useRef<AbortController | null>(null);
+  const [reviewProgress, setReviewProgress] = useState('');
+  const [aiReview, setAiReview] = useState(() => { try { return localStorage.getItem('loredna.aiReview') === 'on'; } catch { return false; } });
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const ai = useAiStatus();
+  const aiReady = !!ai.status?.configured;
   const [showIntentional, setShowIntentional] = useState(false);
   const [focusEvidence, setFocusEvidence] = useState<{ sceneId: string; quote: string; key: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -147,7 +156,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       const latest = await reloadSavedBook(activeId);
       savedJson.current = JSON.stringify(latest); currentProject.current = latest;
       setProject(latest); setProjectGeneration(g => g + 1); setSelectedSceneId(latest.scenes[0].id);
-      setArticleId(latest.articles[0]?.id ?? ''); setReview(null); setEditArticle(false); setArticleDirty(false);
+      setArticleId(latest.articles[0]?.id ?? ''); cancelReview(); setReview(null); setChecking(false); setEditArticle(false); setArticleDirty(false);
       setSaveState('saved'); setNotice('Loaded the latest saved book.'); setReloadOpen(false); onReload(activeId, latest);
     } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'The saved book could not be opened.'); }
   }
@@ -162,7 +171,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       if (e.key === 'Escape') { setFocusMode(false); setSidebarOpen(false); }
     };
     window.addEventListener('keydown', keydown);
-    return () => { window.removeEventListener('keydown', keydown); if (reviewTimer.current) clearTimeout(reviewTimer.current); };
+    return () => { window.removeEventListener('keydown', keydown); if (reviewTimer.current) clearTimeout(reviewTimer.current); reviewAbort.current?.abort(); };
   }, []);
 
   function requestNavigation(action: () => void) {
@@ -206,7 +215,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     const remaining = deleteChapter(project.scenes, id);
     if (remaining === project.scenes) return;
     // Findings may cite the removed chapter, so discard the whole review.
-    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    cancelReview();
     setReview(null); setChecking(false); setFocusEvidence(null);
     setProject(p => ({ ...p, scenes: deleteChapter(p.scenes, id) }));
     setSelectedSceneId(remaining[Math.min(index, remaining.length - 1)].id);
@@ -234,20 +243,56 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   }
   function manageTemplates() { setTemplateSeed(undefined); setTemplatesOpen(true); }
   function saveAsTemplate() { if (article) { setTemplateSeed(templateFromArticle(article)); setTemplatesOpen(true); } }
+  function cancelReview() {
+    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    reviewTimer.current = null;
+    reviewAbort.current?.abort();
+    reviewAbort.current = null;
+    setReviewProgress('');
+  }
+  function toggleAiReview(on: boolean) {
+    setAiReview(on);
+    try { localStorage.setItem('loredna.aiReview', on ? 'on' : 'off'); } catch { /* preference only */ }
+  }
   function runReview() {
+    cancelReview();
     setInspector('review'); setFocusMode(false); setChecking(true);
-    if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    const scrollToReview = () => { if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
+    scrollToReview();
     const snapshot = structuredClone(project);
     const ids = reviewScope === 'book' ? project.scenes.map(s => s.id) : [scene.id];
-    if (reviewTimer.current) clearTimeout(reviewTimer.current);
-    reviewTimer.current = setTimeout(() => {
-      setReview({ fingerprint: projectFingerprint(snapshot), checkedAt: new Date().toISOString(), sceneIds: ids, findings: analyzeContinuity(snapshot, ids), dismissedIds: [] });
-      setChecking(false); setShowIntentional(false);
-      if (window.matchMedia('(max-width: 720px)').matches) requestAnimationFrame(() => document.querySelector('.inspector')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-    }, 450);
+    const withAi = aiReview && aiReady;
+    const controller = new AbortController();
+    reviewAbort.current = controller;
+    reviewTimer.current = setTimeout(async () => {
+      let findings = analyzeContinuity(snapshot, ids);
+      let aiInfo: Review['ai'];
+      if (withAi) {
+        const batches = continuityBatches(snapshot, ids);
+        aiInfo = { model: ai.status!.model, requests: batches.length, completed: 0 };
+        for (const [index, batch] of batches.entries()) {
+          setReviewProgress(batches.length > 1 ? `Asking the AI reviewer · part ${index + 1} of ${batches.length}` : 'Asking the AI reviewer…');
+          try {
+            const results = await reviewContinuityWithAi(batch, controller.signal);
+            findings = [...findings, ...toReviewFindings(snapshot, results, findings)];
+            aiInfo.completed++;
+          } catch (cause) {
+            if (controller.signal.aborted) return;
+            aiInfo.error = cause instanceof Error ? cause.message : 'The AI review failed.';
+            break;
+          }
+        }
+      }
+      if (controller.signal.aborted) return;
+      reviewAbort.current = null; reviewTimer.current = null;
+      setReview({ fingerprint: projectFingerprint(snapshot), checkedAt: new Date().toISOString(), sceneIds: ids, findings, dismissedIds: [], ai: aiInfo });
+      setChecking(false); setReviewProgress(''); setShowIntentional(false);
+      scrollToReview();
+    }, withAi ? 0 : 450);
   }
+  function stopReview() { cancelReview(); setChecking(false); }
   function resetDemo() {
-    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    cancelReview();
     setProjectGeneration(generation => generation + 1);
     setEditArticle(false); setArticleDirty(false);
     const fresh = structuredClone(seedProject);
@@ -272,7 +317,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       return;
     }
     setProjectGeneration(generation => generation + 1);
-    if (reviewTimer.current) clearTimeout(reviewTimer.current);
+    cancelReview();
     setEditArticle(false); setArticleDirty(false);
     setProject(pendingImport); setSelectedSceneId(pendingImport.scenes[0].id); setArticleId(pendingImport.articles[0]?.id ?? ''); setReview(null); setChecking(false); setView('manuscript'); setInspector('context'); setFocusEvidence(null); setPendingImport(null); setNotice('Project backup restored in this book. Your other books are unchanged.');
   }
@@ -304,7 +349,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     </aside>
 
     <div className="workspace">
-      <header className="topbar"><div className="breadcrumbs"><button className="icon-button nav-toggle" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={18} /></button><span>{project.title}</span><ChevronRight size={13} /><strong>{view === 'manuscript' ? 'Manuscript' : 'Story bible'}</strong></div><div className="topbar-actions"><span className={`save-status ${saveState}`} aria-live="polite">{saveState === 'saved' ? <CheckCheck size={15} /> : saveState === 'saving' ? <LoaderCircle size={15} className="spin" /> : <AlertTriangle size={15} />}<span>{saveState === 'saved' ? 'Saved locally' : saveState === 'saving' ? 'Saving…' : 'Not saved'}</span></span><button className="icon-button" title={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-label={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focusMode} onClick={() => setFocusMode(f => !f)}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button><button className="review-button" onClick={runReview} disabled={checking}>{checking ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}<span>{checking ? 'Checking…' : 'Check continuity'}</span></button></div></header>
+      <header className="topbar"><div className="breadcrumbs"><button className="icon-button nav-toggle" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><PanelLeftOpen size={18} /></button><span>{project.title}</span><ChevronRight size={13} /><strong>{view === 'manuscript' ? 'Manuscript' : 'Story bible'}</strong></div><div className="topbar-actions"><span className={`save-status ${saveState}`} aria-live="polite">{saveState === 'saved' ? <CheckCheck size={15} /> : saveState === 'saving' ? <LoaderCircle size={15} className="spin" /> : <AlertTriangle size={15} />}<span>{saveState === 'saved' ? 'Saved locally' : saveState === 'saving' ? 'Saving…' : 'Not saved'}</span></span><button className="icon-button" title="AI settings" aria-label="AI settings" onClick={() => setAiSettingsOpen(true)}><KeyRound size={17} /></button><button className="icon-button" title={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-label={focusMode ? 'Exit focus mode' : 'Focus mode'} aria-pressed={focusMode} onClick={() => setFocusMode(f => !f)}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button><button className="review-button" onClick={runReview} disabled={checking}>{checking ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}<span>{checking ? 'Checking…' : 'Check continuity'}</span></button></div></header>
       {notice && <div className="notice" role="status"><span>{notice}</span><button className="secondary-button" onClick={() => setReloadOpen(true)}>Load latest saved book</button>{saveState === 'error' && <button className="secondary-button" onClick={() => { void flushProject().then(() => setNotice('Book saved.')).catch(() => {}); }}>Try saving again</button>}<button className="icon-button" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={15} /></button></div>}
       <div className="workspace-body">
         <main className="document-pane" id="document-pane">
@@ -347,13 +392,16 @@ export default function App({ books, activeId, initialProject, initialWarning, o
               <div className="quiet-tip"><Link2 size={16} /><p>Your world is connected.<br /><span>Select text in the editor to link another article.</span></p></div>
             </> : <>
               <div className="inspector-intro"><div className="eyebrow">CONTINUITY DESK</div><h2>Keep the story true.</h2><p>Compare your manuscript with its established details.</p></div>
-              <div className="demo-label"><Sparkles size={14} /><span>Demo engine · local rules</span></div><p className="demo-explanation">This prototype checks three sample details: Mara’s eyes, the brass key, and saltbinding. No AI service is connected.</p>
+              <div className="demo-label"><Sparkles size={14} /><span>{aiReview && aiReady ? `Story bible checks + AI review · ${ai.status!.model}` : 'Story bible checks · on this computer'}</span></div>
+              <p className="demo-explanation">Compares the manuscript with your established (canon) article facts: eye and hair color, lost objects, “cannot” rules, and characters who have died. Facts such as <em>Eyes: Green</em> or <em>Status: Dead (chapter 12)</em> give the checks more to work with.</p>
+              <label className={`ai-review-toggle ${aiReady ? '' : 'unavailable'}`}><input type="checkbox" checked={aiReview && aiReady} disabled={!aiReady || checking} onChange={e => toggleAiReview(e.target.checked)} /><span><strong>Also run an AI review</strong><small>{aiReady ? 'Finds subtler contradictions. Sends the chapters in scope, some earlier chapters for context, and related canon articles to OpenAI. Long books go in several parts, each billed to your account.' : ai.loading ? 'Checking AI setup…' : 'Add an OpenAI API key to find subtler contradictions.'}</small>{!aiReady && !ai.loading && <button type="button" className="text-button" onClick={() => setAiSettingsOpen(true)}><KeyRound size={13} /> Add API key</button>}</span></label>
               <label className="scope-label">Review scope<select value={reviewScope} onChange={e => setReviewScope(e.target.value as 'book' | 'chapter')}><option value="book">Entire manuscript · {project.scenes.length} chapters</option><option value="chapter">Chapter {scene.chapter} · current chapter</option></select></label>
-              {checking ? <div className="review-empty" role="status"><LoaderCircle className="spin" size={29} /><h3>Following the threads…</h3><p>Comparing the sample facts and passages.</p></div> : !review ? <div className="review-empty"><div className="review-empty-icon"><CheckCheck size={28} strokeWidth={1.4} /></div><h3>A second pair of eyes.</h3><p>Run a check to see source-linked findings, then decide what belongs in your story.</p><button className="review-button" onClick={runReview}><Sparkles size={15} />Run demo check</button></div> : <>
+              {checking ? <div className="review-empty" role="status"><LoaderCircle className="spin" size={29} /><h3>Following the threads…</h3><p>{reviewProgress || 'Comparing your story bible with the manuscript.'}</p>{reviewProgress && <p className="review-wait">An AI review can take a minute or two per part.</p>}{reviewProgress && <button className="secondary-button" onClick={stopReview}>Cancel review</button>}</div> : !review ? <div className="review-empty"><div className="review-empty-icon"><CheckCheck size={28} strokeWidth={1.4} /></div><h3>A second pair of eyes.</h3><p>Run a check to see source-linked findings, then decide what belongs in your story.</p><button className="review-button" onClick={runReview}><Sparkles size={15} />Run check</button></div> : <>
                 {stale && <div className="stale-notice" role="status"><AlertTriangle size={17} /><div><strong>Your draft has changed.</strong><p>Run the check again to refresh these findings.</p><button onClick={runReview}>Recheck manuscript</button></div></div>}
+                {review.ai?.error && <div className="stale-notice" role="alert"><AlertTriangle size={17} /><div><strong>The AI review {review.ai.completed ? 'stopped early' : 'did not run'}.</strong><p>{review.ai.error} {review.ai.completed ? `Showing story bible checks and ${review.ai.completed} of ${review.ai.requests} AI parts.` : 'Showing the story bible checks only.'}</p><button onClick={() => setAiSettingsOpen(true)}>AI settings</button></div></div>}
                 <div className="review-summary"><strong>{activeFindings.length} {activeFindings.length === 1 ? 'detail' : 'details'} to review</strong><span>{review.sceneIds.length} of {project.scenes.length} chapters checked</span>{review.sceneIds.length === 1 && <span>Reviewed: {project.scenes.find(s => s.id === review.sceneIds[0])?.title}</span>}</div>
-                {displayedFindings.map(f => { const dismissed = review.dismissedIds.includes(f.id); return <article className={`finding ${f.severity} ${dismissed ? 'dismissed' : ''}`} key={f.id}><div className="finding-category">{f.severity === 'conflict' ? <AlertTriangle size={14} /> : <CircleHelp size={14} />}<span>{f.category}</span><span className="finding-certainty">{f.severity === 'conflict' ? 'Conflict' : 'Question'}</span></div><h3>{f.title}</h3><p>{f.description}</p><div className="evidence-list">{f.evidence.map((e, i) => <button key={i} onClick={() => openEvidence(e)}><span><FileText size={12} />{e.label}<ExternalLink size={11} /></span><q>{e.quote}</q></button>)}</div><details><summary>Consider a revision</summary><p>{f.suggestion}</p></details><button className="intentional-button" onClick={() => setReview(r => r ? { ...r, dismissedIds: dismissed ? r.dismissedIds.filter(id => id !== f.id) : [...r.dismissedIds, f.id] } : r)}>{dismissed ? <RotateCcw size={13} /> : <Check size={13} />}{dismissed ? 'Restore finding' : 'Mark intentional'}</button></article>; })}
-                {activeFindings.length === 0 && <div className="review-empty"><CheckCheck size={28} /><h3>No open findings.</h3><p>{review.findings.length ? 'All findings have been marked intentional.' : 'No sample-rule conflicts were detected in this scope.'} This demo does not establish full continuity.</p></div>}
+                {displayedFindings.map(f => { const dismissed = review.dismissedIds.includes(f.id); return <article className={`finding ${f.severity} ${dismissed ? 'dismissed' : ''}`} key={f.id}><div className="finding-category">{f.severity === 'conflict' ? <AlertTriangle size={14} /> : <CircleHelp size={14} />}<span>{f.category}</span>{f.source === 'ai' && <span className="finding-source" title="Found by the AI review. Check the quoted passages.">AI</span>}<span className="finding-certainty">{f.severity === 'conflict' ? 'Conflict' : 'Question'}</span></div><h3>{f.title}</h3><p>{f.description}</p><div className="evidence-list">{f.evidence.map((e, i) => <button key={i} onClick={() => openEvidence(e)}><span><FileText size={12} />{e.label}<ExternalLink size={11} /></span><q>{e.quote}</q></button>)}</div><details><summary>Consider a revision</summary><p>{f.suggestion}</p></details><button className="intentional-button" onClick={() => setReview(r => r ? { ...r, dismissedIds: dismissed ? r.dismissedIds.filter(id => id !== f.id) : [...r.dismissedIds, f.id] } : r)}>{dismissed ? <RotateCcw size={13} /> : <Check size={13} />}{dismissed ? 'Restore finding' : 'Mark intentional'}</button></article>; })}
+                {activeFindings.length === 0 && <div className="review-empty"><CheckCheck size={28} /><h3>No open findings.</h3><p>{review.findings.length ? 'All findings have been marked intentional.' : review.ai && !review.ai.error ? 'Neither the story bible checks nor the AI review found contradictions in this scope.' : 'The story bible checks found no contradictions in this scope.'} Automated checks can miss things.</p></div>}
                 {review.dismissedIds.length > 0 && <button className="text-button" onClick={() => setShowIntentional(s => !s)}>{showIntentional ? 'Hide' : 'Show'} intentional findings ({review.dismissedIds.length})</button>}
                 <p className="review-timestamp">Reviewed at {new Date(review.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · {stale ? 'Previous revision' : 'Current revision'}</p>
               </>}
@@ -366,6 +414,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     </div>
 
     {chapterDialog && <ChapterDialog key={chapterDialog} scene={project.scenes.find(s => s.id === chapterDialog)} total={project.scenes.length} onSave={saveChapter} onMove={offset => setProject(p => ({ ...p, scenes: moveChapter(p.scenes, chapterDialog, offset) }))} onDelete={() => removeChapter(chapterDialog)} onClose={() => setChapterDialog(null)} />}
+    {aiSettingsOpen && <AiSettingsDialog onClose={() => setAiSettingsOpen(false)} />}
     {newBookOpen && <NewBookDialog onCreate={createBook} onClose={() => setNewBookOpen(false)} />}
     {newArticleOpen && <NewArticleDialog templates={templates} initialTemplate={creationTemplate} parentName={project.articles.find(a => a.id === creationParentId)?.name} onCreate={addArticle} onClose={() => setNewArticleOpen(false)} />}
     {movingArticle && <MoveArticleDialog article={movingArticle} articles={project.articles} onMove={parentId => relocateArticle(movingArticle.id, parentId)} onClose={() => setMovingArticleId(null)} />}

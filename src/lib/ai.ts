@@ -18,7 +18,37 @@ export interface TuneUpRequest {
   canon: CanonNote[];
 }
 export interface TuneUpSuggestion { rewrite: string; explanation: string }
-export interface AiStatus { configured: boolean; model: string }
+export interface AiStatus {
+  configured: boolean;
+  model: string;
+  /** Last four characters only, so the author can tell which key is in use. */
+  keyHint: string | null;
+  /** Where the key came from: the project's .env file, or the server's environment. */
+  source: 'env-file' | 'environment' | null;
+}
+export interface AiSettingsResult extends AiStatus { warning?: string }
+
+export const MODEL_PATTERN = /^[A-Za-z0-9][\w.:-]{0,99}$/;
+/** OpenAI keys are a single printable token; this also blocks newlines that could inject .env lines. */
+export const API_KEY_PATTERN = /^[\x21-\x7e]{20,300}$/;
+
+export const CONTINUITY_CATEGORIES = ['Fact conflict', 'Possession', 'World rule', 'Character', 'Timeline', 'Other'] as const;
+export type ContinuityCategory = typeof CONTINUITY_CATEGORIES[number];
+/** Bounds for one AI continuity request; longer books are split into several requests. */
+export const CONTINUITY_LIMITS = { chapters: 60, chapterText: 150_000, totalText: 150_000, canon: 300, canonText: 60_000, findings: 30, quote: 600, body: 1_000_000 };
+export interface ContinuityChapter {
+  id: string; number: number; title: string; pov: string; location: string; storyTime: string; text: string;
+  /** Only focus chapters may receive findings; the others are read-only context. */
+  focus: boolean;
+}
+export interface ContinuityCanon { id: string; name: string; kind: string; aliases: string[]; summary: string; facts: { label: string; value: string }[] }
+export interface ContinuityRequest { chapters: ContinuityChapter[]; canon: ContinuityCanon[] }
+export interface AiFinding {
+  title: string; category: ContinuityCategory; severity: 'conflict' | 'question';
+  description: string; suggestion: string;
+  /** Quotes are verified against the request and returned exactly as they appear in the source. */
+  evidence: { sceneId?: string; articleId?: string; quote: string }[];
+}
 
 export function isSuggestion(value: unknown): value is TuneUpSuggestion {
   if (!value || typeof value !== 'object') return false;
@@ -45,4 +75,22 @@ export async function suggestTuneUp(request: TuneUpRequest, signal: AbortSignal)
   }));
   if (!isSuggestion(result)) throw new Error('The AI editor returned an incomplete suggestion. Try again.');
   return result;
+}
+
+export async function saveAiSettings(settings: { apiKey?: string; model?: string }): Promise<AiSettingsResult> {
+  return readResponse(await fetch('/api/ai/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings), cache: 'no-store',
+  }));
+}
+
+export async function removeAiKey(): Promise<AiSettingsResult> {
+  return readResponse(await fetch('/api/ai/settings', { method: 'DELETE', cache: 'no-store' }));
+}
+
+export async function reviewContinuityWithAi(request: ContinuityRequest, signal: AbortSignal): Promise<AiFinding[]> {
+  const result = await readResponse(await fetch('/api/ai/continuity', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal,
+  }));
+  if (!Array.isArray(result?.findings)) throw new Error('The AI review returned an incomplete answer. Try again.');
+  return result.findings;
 }

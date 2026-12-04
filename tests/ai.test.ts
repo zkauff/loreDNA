@@ -28,9 +28,9 @@ describe('local OpenAI boundary', () => {
   it('reports setup without exposing credentials and handles missing configuration', async () => {
     const fetchApi = vi.fn();
     const configured = aiMiddleware({ apiKey: 'secret-key', model: 'custom-model' }, fetchApi);
-    expect((await invoke(configured, {}, { path: '/api/ai/status', method: 'GET' }).done).body).toEqual({ configured: true, model: 'custom-model' });
+    expect((await invoke(configured, {}, { path: '/api/ai/status', method: 'GET' }).done).body).toEqual({ configured: true, model: 'custom-model', keyHint: '…-key', source: 'environment' });
     const unconfigured = aiMiddleware({}, fetchApi);
-    expect((await invoke(unconfigured, {}, { path: '/api/ai/status', method: 'GET' }).done).body).toEqual({ configured: false, model: DEFAULT_AI_MODEL });
+    expect((await invoke(unconfigured, {}, { path: '/api/ai/status', method: 'GET' }).done).body).toEqual({ configured: false, model: DEFAULT_AI_MODEL, keyHint: null, source: null });
     expect((await invoke(unconfigured).done).status).toBe(503);
     expect(fetchApi).not.toHaveBeenCalled();
   });
