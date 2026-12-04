@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookMarked, ChevronDown, Copy, FileText, Layers, Plus, Trash2, X } from 'lucide-react';
 import { blankTemplate, createArticle } from '../lib/articles';
+import { normalizeTags } from '../lib/bibleOrganization';
 import type { Article, ArticleTemplate } from '../types';
 import { Modal } from './Modal';
 
@@ -39,8 +40,8 @@ export function ArticleCreateMenu({ templates, onCreate, onManage }: {
   </div>;
 }
 
-export function NewArticleDialog({ templates, initialTemplate, onCreate, onClose }: {
-  templates: ArticleTemplate[]; initialTemplate?: ArticleTemplate; onCreate: (article: Article) => void; onClose: () => void;
+export function NewArticleDialog({ templates, initialTemplate, parentName, onCreate, onClose }: {
+  templates: ArticleTemplate[]; initialTemplate?: ArticleTemplate; parentName?: string; onCreate: (article: Article) => void; onClose: () => void;
 }) {
   const [name, setName] = useState('');
   const [templateId, setTemplateId] = useState(initialTemplate?.id || '');
@@ -51,7 +52,7 @@ export function NewArticleDialog({ templates, initialTemplate, onCreate, onClose
       e.preventDefault();
       try { onCreate(createArticle(name, selected)); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Please give the article a name.'); }
     }}>
-      <p className="form-intro">A small beginning for something in your world.</p>
+      <p className="form-intro">{parentName ? `A new subpage of ${parentName}.` : 'A small beginning for something in your world.'}</p>
       <label>Article name<input autoFocus required value={name} onChange={e => setName(e.target.value)} placeholder="What would you like to write about?" /></label>
       <label>Start with<select value={templateId} onChange={e => setTemplateId(e.target.value)}><option value="">Blank article</option>{templates.map(t => <option value={t.id} key={t.id}>{t.name}</option>)}</select></label>
       <div className="template-preview"><FileText size={20} /><div><strong>{selected ? `${selected.kind} · ${selected.facts.length} fields` : 'A blank page, ready for your ideas'}</strong><p>{selected?.description || 'Add your own text, fields, and article connections.'}</p>{selected && selected.facts.length > 0 && <div className="field-chips">{selected.facts.map((f, i) => <span key={i}>{f.label}</span>)}</div>}</div></div>
@@ -66,9 +67,10 @@ export function ArticleEditor({ article, articles, onSave, onCancel, onDirtyChan
 }) {
   const [draft, setDraft] = useState(() => structuredClone(article));
   const [aliases, setAliases] = useState(article.aliases.join('\n'));
+  const [tags, setTags] = useState((article.tags ?? []).join(', '));
   const [body, setBody] = useState(article.body.join('\n\n'));
   const [error, setError] = useState('');
-  const dirty = JSON.stringify(draft) !== JSON.stringify(article) || aliases !== article.aliases.join('\n') || body !== article.body.join('\n\n');
+  const dirty = JSON.stringify(draft) !== JSON.stringify(article) || aliases !== article.aliases.join('\n') || body !== article.body.join('\n\n') || tags !== (article.tags ?? []).join(', ');
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => {
     if (!dirty) return;
@@ -81,10 +83,11 @@ export function ArticleEditor({ article, articles, onSave, onCancel, onDirtyChan
     e.preventDefault();
     if (!draft.name.trim() || !draft.kind.trim()) { setError('Give the article both a name and a type.'); return; }
     if (draft.facts.some(f => !f.label.trim())) { setError('Give every field a label, or remove the empty field.'); return; }
-    onSave({ ...draft, name: draft.name.trim(), kind: draft.kind.trim(), body: body.split(/\n\s*\n/).filter(p => p.trim()), aliases: [...new Set(aliases.split('\n').map(a => a.trim()).filter(Boolean))], facts: draft.facts.map(f => ({ label: f.label.trim(), value: f.value })) });
+    onSave({ ...draft, name: draft.name.trim(), kind: draft.kind.trim(), tags: normalizeTags(tags.split(',')), body: body.split(/\n\s*\n/).filter(p => p.trim()), aliases: [...new Set(aliases.split('\n').map(a => a.trim()).filter(Boolean))], facts: draft.facts.map(f => ({ label: f.label.trim(), value: f.value })) });
   }}>
     <div className="form-columns"><label>Article name<input autoFocus required value={draft.name} onChange={e => set({ name: e.target.value })} /></label><label>Article type<input required value={draft.kind} onChange={e => set({ kind: e.target.value })} placeholder="Character, location, spell…" /></label></div>
     <label>Subtitle<input value={draft.subtitle} onChange={e => set({ subtitle: e.target.value })} placeholder="A short description" /></label>
+    <label>Tags <span className="label-hint">Separate with commas</span><input value={tags} onChange={e => setTags(e.target.value)} placeholder="Oberon, resistance, occupation" /><span className="form-help">Group pages across different types. Find them with #tag in the bible filter.</span></label>
     <div className="form-columns"><label>Aliases <span className="label-hint">One per line</span><textarea rows={3} value={aliases} onChange={e => setAliases(e.target.value)} placeholder="Other names used in the manuscript" /></label><label>Canon status<select value={draft.status || 'canon'} onChange={e => set({ status: e.target.value as 'draft' | 'canon' })}><option value="draft">Draft · still developing</option><option value="canon">Established canon</option></select><span className="form-help">Keep ideas in draft until you decide they belong.</span></label></div>
     <label>Summary<textarea value={draft.summary} onChange={e => set({ summary: e.target.value })} rows={3} placeholder="The essentials, at a glance" /></label>
     <label>Article text<textarea value={body} onChange={e => setBody(e.target.value)} rows={8} placeholder="History, details, open questions…" /></label>

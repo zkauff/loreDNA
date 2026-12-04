@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ProjectFiles, projectMiddleware } from '../server/projects';
+import { ProjectFiles, projectMiddleware, revisionOf } from '../server/projects';
 import { bookId, cacheDraft, loadBooks, newBook, persistBook, readDraft, rememberBook } from '../src/lib/projects';
 import { seedProject } from '../src/data';
 import { parseProjectJson } from '../src/lib/storage';
@@ -23,7 +23,7 @@ describe('separate JSON book files', () => {
     fresh.templates = [];
     await files.save('second', fresh);
     const reopened = await new ProjectFiles(directory).list();
-    expect(reopened.projects).toEqual([{ id: 'first', project: seedProject }, { id: 'second', project: fresh }]);
+    expect(reopened.projects).toEqual([{ id: 'first', project: seedProject, revision: expect.any(String) }, { id: 'second', project: fresh, revision: expect.any(String) }]);
     expect(parseProjectJson(await readFile(join(directory, 'second.json'), 'utf8'))).toEqual(fresh);
   });
 
@@ -41,7 +41,7 @@ describe('separate JSON book files', () => {
     await expect(files.save('broken', seedProject)).rejects.toThrow(/damaged/);
     expect(await readFile(join(directory, 'broken.json'), 'utf8')).toBe('{unfinished');
     expect((await files.list()).warning).toMatch(/1 project file/);
-    expect((await files.list()).projects).toEqual([{ id: 'book', project: seedProject }]);
+    expect((await files.list()).projects).toEqual([{ id: 'book', project: seedProject, revision: expect.any(String) }]);
   });
 
   it('does not silently recreate deleted projects or write outside the projects directory', async () => {
@@ -75,6 +75,12 @@ describe('separate JSON book files', () => {
     expect((await request('POST', '/api/projects/../outside', json)).status).toBe(400);
     expect((await request('POST', '/api/projects/book', json, { origin: 'http://127.0.0.1:5173' })).status).toBe(200);
     expect((await request('GET', '/api/projects', '')).body.projects).toHaveLength(1);
+    const saved = (await request('GET', '/api/projects/book', '')).body;
+    expect((await request('PUT', '/api/projects/book', json)).status).toBe(428);
+    const changed = JSON.stringify({ ...JSON.parse(json), subtitle: 'Changed by another editor' });
+    expect((await request('PUT', '/api/projects/book', changed, { 'if-match': saved.revision })).status).toBe(200);
+    expect((await request('PUT', '/api/projects/book', json, { 'if-match': saved.revision })).status).toBe(409);
+    expect((await request('GET', '/api/projects/book', '')).body.project.subtitle).toBe('Changed by another editor');
   });
 });
 
@@ -89,11 +95,11 @@ describe('book library migration and recovery', () => {
       removeItem: (key: string) => { stored.delete(key); },
     });
     vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-      if (url === '/api/projects') return Response.json({ projects: [...files].map(([id, project]) => ({ id, project })) });
+      if (url === '/api/projects') return Response.json({ projects: [...files].map(([id, project]) => ({ id, project, revision: revisionOf(JSON.stringify(project)) })) });
       const id = url.split('/').at(-1)!;
       if (options?.method === 'POST' && files.has(id)) return Response.json({ error: 'Exists' }, { status: 409 });
       files.set(id, JSON.parse(options?.body as string));
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, revision: revisionOf(options?.body as string) });
     }));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -132,6 +138,7 @@ describe('book library migration and recovery', () => {
   it('keeps recovery drafts isolated and does not clear newer edits after an older save', async () => {
     const older = newBook('A', '');
     const newer = { ...older, subtitle: 'Edited again' };
+    await persistBook('a', older, true);
     cacheDraft('a', newer); cacheDraft('b', newBook('B', ''));
     await persistBook('a', older);
     expect(readDraft('a')).toEqual(newer);
@@ -142,6 +149,7 @@ describe('book library migration and recovery', () => {
 
   it('preserves the draft when a file save fails and succeeds on retry', async () => {
     const project = newBook('Unsaved', '');
+    await persistBook('a', project, true);
     cacheDraft('a', project);
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Disk full' }, { status: 500 }));
     await expect(persistBook('a', project)).rejects.toThrow('Disk full');
@@ -153,6 +161,7 @@ describe('book library migration and recovery', () => {
   it('retains an undone draft while a different version is still queued for disk', async () => {
     const original = newBook('A', 'Original');
     const edited = { ...original, subtitle: 'Edited' };
+    await persistBook('a', original, true);
     cacheDraft('a', original);
     let finishFirst!: (response: Response) => void;
     let finishSecond!: (response: Response) => void;
@@ -161,12 +170,27 @@ describe('book library migration and recovery', () => {
     const first = persistBook('a', original);
     const second = persistBook('a', edited);
     await vi.waitFor(() => expect(finishFirst).toBeTypeOf('function'));
-    finishFirst(Response.json({ ok: true }));
+    finishFirst(Response.json({ ok: true, revision: 'a'.repeat(64) }));
     await first;
     expect(readDraft('a')).toEqual(original);
     await vi.waitFor(() => expect(finishSecond).toBeTypeOf('function'));
-    finishSecond(Response.json({ ok: true }));
+    finishSecond(Response.json({ ok: true, revision: 'b'.repeat(64) }));
     await second;
     expect(readDraft('a')).toEqual(original);
+  });
+
+  it('keeps a recovery draft tied to its old revision after an external edit', async () => {
+    const original = newBook('Recovery', 'Original');
+    await persistBook('recovery', original, true);
+    const draft = { ...original, subtitle: 'Unsaved browser edit' };
+    cacheDraft('recovery', draft);
+    const oldRevision = JSON.parse(stored.get('storykeeper-book-draft-v1:recovery')!).baseRevision;
+    files.set('recovery', { ...original, subtitle: 'Saved by MCP' });
+    await loadBooks();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'Revision conflict' }, { status: 409 }));
+    await expect(persistBook('recovery', draft)).rejects.toThrow('Revision conflict');
+    const options = vi.mocked(fetch).mock.calls.at(-1)![1]!;
+    expect((options.headers as Record<string, string>)['If-Match']).toBe(oldRevision);
+    expect(readDraft('recovery')).toEqual(draft);
   });
 });

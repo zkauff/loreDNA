@@ -6,7 +6,7 @@ if ! command -v node >/dev/null 2>&1 && [[ -x "$contained_node/node" ]]; then
   export PATH="$contained_node:$PATH"
 fi
 if ! command -v node >/dev/null 2>&1; then
-  echo "Node.js 22.12+ is required. Install Node or use the existing LegendKeeper runtime."
+  echo "Node.js 22.13+ is required. Install Node or use the existing LegendKeeper runtime."
   exit 1
 fi
 cd "$project_dir"

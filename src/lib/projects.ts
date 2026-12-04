@@ -3,11 +3,12 @@ import { parseProjectJson } from './storage';
 import type { Project } from '../types';
 import { seedProject } from '../data';
 
-export interface Book { id: string; project: Project }
+export interface Book { id: string; project: Project; revision?: string }
 // Keep the original storage namespace so the rebrand preserves book selection and recovery drafts.
 const ACTIVE_KEY = 'storykeeper-active-book-v1';
 const DRAFT_PREFIX = 'storykeeper-book-draft-v1:';
 const writes = new Map<string, Promise<void>>();
+const revisions = new Map<string, string>();
 
 export function newBook(title: string, subtitle: string): Project {
   return {
@@ -27,23 +28,48 @@ export function rememberBook(id: string) {
 }
 
 export function cacheDraft(id: string, project: Project): boolean {
-  try { localStorage.setItem(`${DRAFT_PREFIX}${id}`, JSON.stringify(project)); return true; }
+  try { localStorage.setItem(`${DRAFT_PREFIX}${id}`, JSON.stringify({ project, baseRevision: revisions.get(id) })); return true; }
   catch { return false; }
 }
 
 export function readDraft(id: string): Project | null {
-  try { return parseProjectJson(localStorage.getItem(`${DRAFT_PREFIX}${id}`) ?? ''); }
+  try {
+    const raw = localStorage.getItem(`${DRAFT_PREFIX}${id}`) ?? '';
+    const value = JSON.parse(raw);
+    return parseProjectJson(value.project ? JSON.stringify(value.project) : raw);
+  }
   catch { return null; }
 }
 
+/** Discard is explicit in the UI; never silently rebase an unsaved recovery draft. */
+export async function reloadSavedBook(id: string): Promise<Project> {
+  if (writes.has(id)) throw new Error('Wait for the current save to finish before reloading.');
+  const response = await fetch(`/api/projects/${encodeURIComponent(id)}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error('The latest saved book could not be opened.');
+  const { project, revision } = await response.json();
+  if (!parseProjectJson(JSON.stringify(project)) || typeof revision !== 'string') throw new Error('Invalid book response.');
+  localStorage.removeItem(`${DRAFT_PREFIX}${id}`);
+  revisions.set(id, revision);
+  return project;
+}
+
 async function writeBook(id: string, project: Project, create: boolean) {
+  const baseRevision = revisions.get(id);
+  if (!create && !baseRevision) throw new Error('This draft has no saved revision. Export it as a backup, then load the latest saved book.');
   const response = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
-    method: create ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(project), signal: AbortSignal.timeout(15_000),
+    method: create ? 'POST' : 'PUT', headers: { 'Content-Type': 'application/json', ...(!create ? { 'If-Match': baseRevision! } : {}) }, body: JSON.stringify(project), signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error || 'The book could not be saved. Please try again.');
   }
+  const result = await response.json();
+  if (typeof result.revision !== 'string') throw new Error('Reload loreDNA to finish updating its file service.');
+  revisions.set(id, result.revision);
+  // An edit queued during this save is based on our now-saved state, not an
+  // unrelated external revision. Advance its recovery baseline with this save.
+  const draft = readDraft(id);
+  if (draft) cacheDraft(id, draft);
 }
 
 export function persistBook(id: string, project: Project, create = false): Promise<void> {
@@ -55,7 +81,7 @@ export function persistBook(id: string, project: Project, create = false): Promi
     // even when the author has undone their edits back to the earlier content.
     if (writes.get(id) !== pending) return;
     try {
-      if (localStorage.getItem(`${DRAFT_PREFIX}${id}`) === JSON.stringify(project)) localStorage.removeItem(`${DRAFT_PREFIX}${id}`);
+      if (JSON.stringify(readDraft(id)) === JSON.stringify(project)) localStorage.removeItem(`${DRAFT_PREFIX}${id}`);
     } catch { /* Preserve the recovery copy if browser storage is unavailable. */ }
   }).finally(() => { if (writes.get(id) === pending) writes.delete(id); });
 }
@@ -70,6 +96,14 @@ export async function loadBooks(): Promise<{ books: Book[]; activeId: string; wa
   const body = await response.json() as { projects: Book[]; warning?: string };
   if (!Array.isArray(body.projects)) throw new Error('The book library returned an unsupported format.');
   const books = body.projects;
+  for (const book of books) {
+    let revision = book.revision;
+    if (readDraft(book.id)) {
+      try { revision = JSON.parse(localStorage.getItem(`${DRAFT_PREFIX}${book.id}`)!).baseRevision; }
+      catch { revision = undefined; }
+    }
+    if (revision) revisions.set(book.id, revision); else revisions.delete(book.id);
+  }
   const warnings = body.warning ? [body.warning] : [];
   let activeId = '';
   let legacy: string | null = null;

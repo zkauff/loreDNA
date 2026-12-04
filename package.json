@@ -3,28 +3,41 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc -b && vite build",
     "check": "tsc -b",
     "test": "vitest run",
-    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort"
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "mcp": "tsx server/mcp-stdio.ts",
+    "mcp:verify": "node scripts/verify-mcp.mjs",
+    "mcp:check": "tsc -p tsconfig.mcp.json"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tiptap/core": "^3.0.0",
     "@tiptap/pm": "^3.0.0",
     "@tiptap/react": "^3.0.0",
     "@tiptap/starter-kit": "^3.0.0",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "^6.5.438",
+    "pdfmake": "^0.3.15",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tsx": "4.20.6",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/jsdom": "^21.1.7",
     "@types/node": "^22.0.0",
+    "@types/pdfmake": "^0.3.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.1.0",
     "typescript": "^5.9.3",
     "vite": "^6.0.0",
     "vitest": "^5.1.2"

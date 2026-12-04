@@ -60,20 +60,21 @@ export function applyPassageRewrite(state: EditorState, passage: SelectedPassage
   let marks: readonly Mark[] | undefined;
   state.doc.nodesBetween(passage.from, passage.to, node => {
     if (!node.isText) return;
-    const emphasis = node.marks.filter(mark => ['bold', 'italic', 'strike', 'underline'].includes(mark.type.name));
+    const emphasis = node.marks.filter(mark => ['bold', 'italic', 'strike', 'underline', 'textStyle'].includes(mark.type.name));
     marks = marks === undefined ? emphasis : marks.filter(mark => emphasis.some(other => mark.eq(other)));
   });
   // Models sometimes trim selections: retain whitespace where the passage meets unselected prose.
   const leading = passage.text.match(/^\s*/)?.[0] ?? '';
   const trailing = passage.text.match(/\s*$/)?.[0] ?? '';
   const replacement = leading + rewrite.trim().replace(/\r\n?/g, '\n') + trailing;
+  const paragraphAttrs = state.doc.resolve(passage.from).parent.attrs;
   const paragraphs = replacement.split(/\n\n+/).map(paragraph => {
     const content: ProseMirrorNode[] = [];
     paragraph.split('\n').forEach((line, index) => {
       if (index) content.push(state.schema.nodes.hardBreak.create());
       if (line) content.push(state.schema.text(line, marks));
     });
-    return state.schema.nodes.paragraph.create(null, content);
+    return state.schema.nodes.paragraph.create(paragraphAttrs, content);
   });
   const transaction = closeHistory(state.tr).replaceRange(passage.from, passage.to, new Slice(Fragment.fromArray(paragraphs), 1, 1));
   reconcileArticleLinks(transaction, articles);

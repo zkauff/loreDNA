@@ -6,6 +6,7 @@ import { EditorState } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
 import type { Article, Project } from '../types';
 import { findArticleMatches } from './articleMatching';
+import { ManuscriptTextStyle, ManuscriptParagraphStyle, ManuscriptPageBreak } from './manuscriptFormatting';
 
 interface ArticleLinkOptions { getArticle: (id: string) => Article | undefined }
 
@@ -49,6 +50,7 @@ export const ArticleLinkSuppressed = Mark.create({
 
 export function manuscriptExtensions(getArticle: ArticleLinkOptions['getArticle'] = () => undefined) {
   return [StarterKit.configure({ link: false, heading: false, horizontalRule: false, codeBlock: false, code: false }),
+    ManuscriptTextStyle, ManuscriptParagraphStyle, ManuscriptPageBreak,
     ArticleLink.configure({ getArticle }), ArticleLinkSuppressed];
 }
 

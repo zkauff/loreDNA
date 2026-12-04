@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Extension } from '@tiptap/core';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import { EditorContent, useEditor } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { Redo2, Undo2 } from 'lucide-react';
+import { ManuscriptToolbar } from './ManuscriptToolbar';
 import { manuscriptExtensions, parseManuscript, reconcileArticleLinks } from '../lib/articleLinks';
 import { ManuscriptSelectionMenu } from './ManuscriptSelectionMenu';
 import { AiTuneUpDialog } from './AiTuneUpDialog';
@@ -125,14 +125,6 @@ export function ManuscriptEditor({
     },
   }, [scene.id]);
 
-  const formatting = useEditorState({
-    editor,
-    selector: ({ editor: current }) => ({
-      canUndo: current?.can().undo() ?? false,
-      canRedo: current?.can().redo() ?? false,
-    }),
-  });
-
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     const external = parseManuscript(scene.html, editor.schema);
@@ -181,29 +173,7 @@ export function ManuscriptEditor({
         </div>
       </header>
 
-      <div className="editor-toolbar" role="group" aria-label={`Format ${scene.title}`}>
-        <button
-          type="button"
-          aria-label="Undo"
-          title="Undo (Ctrl/Cmd+Z)"
-          disabled={!formatting?.canUndo}
-          onMouseDown={event => event.preventDefault()}
-          onClick={() => editor?.chain().focus().undo().run()}
-        >
-          <Undo2 size={14} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Redo"
-          title="Redo (Ctrl/Cmd+Shift+Z)"
-          disabled={!formatting?.canRedo}
-          onMouseDown={event => event.preventDefault()}
-          onClick={() => editor?.chain().focus().redo().run()}
-        >
-          <Redo2 size={14} aria-hidden="true" />
-        </button>
-        <span className="selection-toolbar-hint">Select text to format, link, or tune up</span>
-      </div>
+      {editor && <ManuscriptToolbar editor={editor} title={scene.title} />}
 
       <EditorContent editor={editor} />
       {editor && <ManuscriptSelectionMenu editor={editor} articles={articles}

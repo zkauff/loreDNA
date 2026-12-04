@@ -14,6 +14,10 @@ export interface Article {
   color: string;
   /** Older projects without a status are treated as canon. */
   status?: 'draft' | 'canon';
+  /** Organization is independent of story relationships and canon. */
+  parentId?: string | null;
+  tags?: string[];
+  pinned?: boolean;
 }
 
 /** Reusable starter content, deliberately separate from article identity and canon. */

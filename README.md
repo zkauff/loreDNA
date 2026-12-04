@@ -2,9 +2,15 @@
 
 A local writing workspace combining a manuscript editor, story bible, and continuity review. Built with React, TypeScript, Vite, and Tiptap. Core writing features need no account, API key, or separate LegendKeeper installation. Optional AI editing uses your own OpenAI API key.
 
+## Storyforge integration
+
+Use Storyforge with the local loreDNA MCP to read your saved books, search canon and scenes, apply scoped edits, and keep session checkpoints. See [MCP_SETUP.md](./MCP_SETUP.md) for installation, tools, verification, and the separate ChatGPT web tunnel setup. The MCP does not need an AI API key.
+
+Writes from the app and MCP use shared locks and revision checks. After a Storyforge edit, use **Export your writing → Load latest saved book**. Export any unsaved tab edits before loading; stale saves are rejected rather than replacing a newer book revision.
+
 ## Run
 
-Install **Node.js 22.12 or newer** (with npm) and Git, then run:
+Install **Node.js 22.13 or newer** (with npm) and Git, then run:
 
 ```sh
 git clone https://github.com/zkauff/loreDNA.git
@@ -47,6 +53,17 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 - The first visit migrates the old browser-saved project into its own file without deleting its old browser copy. A fresh library with no existing project opens the fictional sample.
 - Export/restore and sample reset apply only to the current book. To add a backup without replacing anything, use **Import book** in the book menu.
 
+## Organizing the story bible
+
+- **By type** groups existing articles automatically into collapsible sections. **Pages** shows a nested hierarchy. Both views sort names alphabetically; each book remembers its view and expanded sections in this browser.
+- **Move** on an article opens a searchable parent-page picker. Choose **Top level** to remove its parent. You can also drag a sidebar page onto another page, or onto the page-count row to move it to the top level. A branch keeps all its subpages and story connections; cycles and parents outside the book are rejected.
+- **New subpage** creates a draft beneath the current article, with the same optional templates as a top-level page. Breadcrumbs and the **Subpages** list let you move through the hierarchy.
+- **Pin page**, or the pin beside a sidebar entry, adds it to **Pinned** for quick access. A pin is a shortcut; it does not move or duplicate the page.
+- Add comma-separated **Tags** in **Edit article**. The bible filter searches names, aliases, prose, fields and tags; start a search with `#` to search tags only. Click an article's tag to filter the sidebar. Use **All / Draft / Canon** to narrow results; matching subpages retain their ancestors for context.
+- The right-hand **Page explorer** provides section jumps, parent/subpage navigation and connected pages, including incoming connections. **Details & fields** can be expanded when needed without pushing the article text behind a long facts table.
+- Hierarchy describes where a page is filed, independently of its story relationships or canon status. Organizing a page never promotes a draft or rewrites its prose. Existing flat books open without a migration or automatic content changes.
+- Optional article fields `parentId`, `tags`, and `pinned` travel with JSON backups and are available through the loreDNA MCP. Browser-only navigation preferences do not change the book.
+
 ## Manuscript links
 
 - Select words in the manuscript to show the floating formatting toolbar. Open **Link article**, search by article title or alias, and choose a result. Arrow keys and Enter work in the picker; Escape closes it. On an existing link, the toolbar offers **Change link** and **Remove article link**.
@@ -54,6 +71,14 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 - Matching is case-insensitive and uses whole words: `Iven` does not match inside `given`. Longer names win over shorter overlapping aliases. Names split across bold or italic text still match; matches do not cross paragraphs or hard breaks. Unicode canonical equivalents match, while accent differences require aliases.
 - If two articles share a matching name or alias, that span stays unlinked until the author chooses a target. Manual links keep their chosen target even if the text matches another article. Old saved links are treated as manual.
 - Removing a link explicitly keeps that passage unlinked on later saves. Selecting it and linking manually clears that preference. These choices and automatic link metadata persist in project backups. Automatic links update marks without changing prose, formatting, or the active selection.
+
+## Manuscript editor
+
+The chapter toolbar provides bold, italic, underline, strikethrough, 8–72 pt text, alignment, bulleted and numbered lists, block quotes, and line spacing. Paragraphs start with a half-inch first-line indent; toggle it off for individual paragraphs. Lists and centered/right-aligned paragraphs do not indent. New paragraphs inherit the current settings. The reset formatting button restores 12 pt text and 1.5 spacing while keeping article links. Standard keyboard shortcuts work, including Ctrl/Cmd+B, I, U, Z and Shift+Z.
+
+**Page view · PDF** opens a read-only, paginated view of the current manuscript. Choose the whole book or current chapter, US Letter or A4, and a zoom level; use the arrows to turn pages. **Download PDF** downloads the exact document shown. **Back to editor** returns to writing. You can also reach it through **Export your writing → PDF manuscript**. Manual page breaks are available in the toolbar or with Ctrl/Cmd+Enter; new chapters start on a new page. PDFs contain manuscript text and chapter headings, without story-bible notes, reference links, or scene planning metadata.
+
+Font sizes, paragraph settings, lists, and page breaks survive autosave and JSON backups. AI replacements retain shared emphasis/font size and the first selected paragraph’s settings. PDF creation and rendering happen in the browser; the fonts and PDF libraries are served locally and load when needed. The bundled Liberation Serif fonts include their SIL Open Font License in `public/fonts/LICENSE.txt`.
 
 ## AI editor tune up
 
@@ -93,7 +118,7 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 
 - Manuscript edits and saved article/template changes autosave to one JSON file per book in `projects/` after a short debounce. Writes are serialized and replace files atomically. The local Vite development/preview server provides the file API; no external service is involved.
 - Pending changes also receive a per-book browser recovery copy. A reload recovers it and retries the file save. Failed saves are visible and prevent switching away; **Try saving again** retries, and export remains available. Closing with pending changes prompts the browser’s unsaved-work warning. Browser recovery depends on available localStorage; it is not a backup.
-- Invalid project files are preserved and reported. Book files are excluded from source control. Back up the `projects/` folder or export individual books. Multiple browser tabs can use the same library, but simultaneous editing of the same book is not conflict-merged; the last successful save wins.
+- Invalid project files are preserved and reported. Book files are excluded from source control. Back up the `projects/` folder or export individual books. Multiple browser tabs and Storyforge can use the same library. Saves require the last read revision; a conflict preserves the browser draft and rejects the stale save. Edits are not automatically merged. Use Load latest saved book after exporting unsaved work to resolve a conflict.
 - JSON backups contain editable chapter HTML, bible articles, facts, links, and author-defined templates. Imports validate the full shape and require confirmation. Text export removes editor link markup and preserves paragraphs. DOCX/EPUB export is not implemented.
 - Continuity reviews are session-only and run locally. Manuscript content is sent to OpenAI only when you request an AI rewrite, as described above. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
 
@@ -113,6 +138,8 @@ Rules recognize specific phrases and do not understand arbitrary prose, unreliab
 - `src/lib/articleLinks.ts`: reference marks, unlink preferences, and whole-book link refresh on save.
 - `src/components/ArticleTools.tsx`: article creation, article editor, and template library.
 - `src/lib/articles.ts`: blank articles, starter templates, and independent content copies.
+- `src/components/BibleNavigator.tsx`: type groups, page tree, pins, filters, move picker, breadcrumbs and page explorer.
+- `src/lib/bibleOrganization.ts`: hierarchy validation, safe subtree moves, search and tag normalization.
 - `src/data.ts`: fictional manuscript and seven interconnected bible articles.
 - `src/lib/continuity.ts`: sample checks, reference detection, text extraction, revision fingerprint.
 - `src/lib/storage.ts`: defensive persistence, validated backup parsing, and downloads.

@@ -1,0 +1,39 @@
+{
+  "interface": {
+    "capabilities": [
+      "Interactive"
+    ],
+    "category": "Productivity",
+    "composerIcon": "./assets/icon.svg",
+    "defaultPrompt": [
+      "Set up a new novel workspace and shared story bible in my preferred editor.",
+      "Review my latest chapter against canon, character arcs and unresolved plot threads.",
+      "Help me plan my next scene without writing it for me, then update the plot map with my approved decisions."
+    ],
+    "developerName": "Zach Kauffman",
+    "displayName": "Storyforge",
+    "logo": "./assets/icon.svg",
+    "longDescription": "Plan and revise novels without losing continuity. Keep a durable project bible, linked character and plot maps, scene chronology and a manuscript style guide in the author's chosen accessible workspace. Support discovery writing, continuity audits, and editor-aware manuscript preparation while preserving the author's voice and creative authority.",
+    "shortDescription": "A novelist's continuity studio"
+  },
+  "name": "storyforge",
+  "version": "0.2.0",
+  "description": "A continuity-aware novelist's workshop for maintaining a shared story bible, character and plot maps, chapter ledgers, and editor-native manuscript formatting.",
+  "author": {
+    "name": "Zach Kauffman",
+    "email": "z.thekauffman@gmail.com"
+  },
+  "keywords": [
+    "novel",
+    "fiction",
+    "story bible",
+    "continuity",
+    "character arcs",
+    "plot",
+    "manuscript",
+    "writing",
+    "loreDNA",
+    "local book library"
+  ],
+  "skills": "./skills"
+}

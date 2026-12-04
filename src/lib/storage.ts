@@ -1,4 +1,5 @@
 import type { Article, ArticleTemplate, Project, Scene } from '../types';
+import { validArticleHierarchy } from './bibleOrganization';
 
 // Retain the original key for compatibility with existing browser projects.
 const STORAGE_KEY = 'storykeeper-project-v1';
@@ -38,6 +39,9 @@ function isArticle(value: unknown): value is Article {
     && hasStrings(value, ['id', 'name', 'kind', 'subtitle', 'summary', 'color'])
     && hasNonemptyStrings(value, ['id', 'name', 'kind'])
     && (value.status === undefined || value.status === 'draft' || value.status === 'canon')
+    && (value.parentId === undefined || value.parentId === null || (typeof value.parentId === 'string' && value.parentId.trim().length > 0))
+    && (value.tags === undefined || (isStringArray(value.tags) && value.tags.every(tag => tag.trim().length > 0)))
+    && (value.pinned === undefined || typeof value.pinned === 'boolean')
     && isStringArray(value.aliases)
     && isStringArray(value.body)
     && isStringArray(value.relatedIds)
@@ -68,6 +72,7 @@ function isProject(value: unknown): value is Project {
     && Array.isArray(value.articles)
     && value.articles.every(isArticle)
     && hasUniqueIds(value.articles)
+    && validArticleHierarchy(value.articles)
     && (value.templates === undefined || (Array.isArray(value.templates)
       && value.templates.every(isTemplate)
       && hasUniqueIds(value.templates)));
@@ -138,7 +143,11 @@ function decodeEntity(entity: string, code: string): string {
     : entity;
 }
 
-function manuscriptHtmlAsText(html: string): string {
+export function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, decodeEntity);
+}
+
+export function manuscriptHtmlAsText(html: string): string {
   return html
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<br\b[^>]*>/gi, '\n')

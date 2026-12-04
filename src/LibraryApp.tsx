@@ -40,5 +40,5 @@ export default function LibraryApp() {
   const active = books.find(book => book.id === activeId);
   if (loading) return <main className="library-loading"><LoaderCircle className="spin" size={28} /><p>Opening your books…</p></main>;
   if (!active) return <main className="library-loading"><BookOpen size={36} /><h1>Your book library</h1><p role="status">{error || warning || 'A place for every story you want to tell.'}</p><button className="review-button" onClick={() => void load()}>Try again</button>{!error && <button className="secondary-button" onClick={() => setCreating(true)}>New book</button>}{creating && <NewBookDialog onCreate={create} onClose={() => setCreating(false)} />}</main>;
-  return <Workspace key={active.id} books={books} activeId={active.id} initialProject={readDraft(active.id) ?? active.project} initialWarning={warning} onSave={save} onSelect={select} onCreate={create} />;
+  return <Workspace key={active.id} books={books} activeId={active.id} initialProject={readDraft(active.id) ?? active.project} initialWarning={warning} onSave={save} onSelect={select} onCreate={create} onReload={(id, project) => setBooks(previous => previous.map(book => book.id === id ? { id, project } : book))} />;
 }
