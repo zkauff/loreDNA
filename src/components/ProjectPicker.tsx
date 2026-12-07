@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Plus, Search, Upload } from 'lucide-react';
+import { Check, ChevronDown, Plus, Search, Settings2, Upload } from 'lucide-react';
 import { wordCount } from '../lib/continuity';
 import { newBook, type Book } from '../lib/projects';
 import type { Project } from '../types';
@@ -34,9 +34,9 @@ function CoverColorPicker({ color, onChange, disabled = false }: { color: string
   </fieldset>;
 }
 
-export function ProjectPicker({ books, activeId, project, busy, onSelect, onNew, onImport, onColorChange }: {
+export function ProjectPicker({ books, activeId, project, busy, onSelect, onNew, onImport, onEditDetails, onColorChange }: {
   books: Book[]; activeId: string; project: Project; busy: boolean;
-  onSelect: (id: string) => void; onNew: () => void; onImport: () => void;
+  onSelect: (id: string) => void; onNew: () => void; onImport: () => void; onEditDetails: () => void;
   onColorChange: (color: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -81,7 +81,7 @@ export function ProjectPicker({ books, activeId, project, busy, onSelect, onNew,
         </button>;
       })}{!filtered.length && <p className="book-no-results">No books match “{query}”.</p>}</div>
       <div className="book-menu-color"><CoverColorPicker color={project.coverColor ?? defaultCoverColor(activeId)} onChange={onColorChange} disabled={busy} /></div>
-      <div className="book-menu-actions"><button onClick={() => { close(); onNew(); }}><Plus size={17} />New book</button><button onClick={() => { close(); onImport(); }}><Upload size={16} />Import book</button></div>
+      <div className="book-menu-actions"><button onClick={() => { close(); onNew(); }}><Plus size={17} />New book</button><button onClick={() => { close(); onImport(); }}><Upload size={16} />Import book</button><button onClick={() => { close(); onEditDetails(); }}><Settings2 size={16} />Book details</button></div>
     </div>}
   </div>;
 }
