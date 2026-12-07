@@ -7,6 +7,10 @@
     <meta name="description" content="loreDNA — a quiet place to write, connect your world, and keep your story in harmony." />
     <title>loreDNA · Your books</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Apply the saved theme before first paint, so a dark theme never flashes light.
+      try { var t = localStorage.getItem('loredna.theme'); if (/^(system|light|parchment|dark|midnight)$/.test(t)) document.documentElement.dataset.theme = t; } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
