@@ -83,3 +83,5 @@
 .shortcut-groups{padding:4px 23px 22px;display:grid;gap:18px}.shortcut-groups h3{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#8a9584;font-weight:600;margin-bottom:8px}.shortcut-groups dl{margin:0;display:grid;gap:6px}.shortcut-groups dl>div{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;padding:4px 0;border-bottom:1px solid #eef0e8}.shortcut-groups dt{order:2}.shortcut-groups dd{margin:0;color:#3f4a42}.shortcut-groups kbd{display:inline-block;background:#f1f3ed;border:1px solid #dde2d7;border-bottom-width:2px;border-radius:5px;padding:2px 7px;font-size:12px;color:#4b5a4c;white-space:nowrap}
 .danger-button{display:inline-flex;align-items:center;gap:7px}
 @media (max-width:720px){.shortcuts-button{display:none}}
+/* One sidebar width for every view, so switching between manuscript and story bible never shifts the layout. */
+.sidebar{width:288px}@media(max-width:1200px){.sidebar{width:252px}}@media(max-width:1000px){.sidebar{width:min(310px,88vw)}}
