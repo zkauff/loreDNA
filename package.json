@@ -14,7 +14,8 @@
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "mcp": "tsx server/mcp-stdio.ts",
     "mcp:verify": "node scripts/verify-mcp.mjs",
-    "mcp:check": "tsc -p tsconfig.mcp.json"
+    "mcp:check": "tsc -p tsconfig.mcp.json",
+    "book": "tsx scripts/book.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

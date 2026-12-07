@@ -8,6 +8,20 @@ Use Storyforge with the local loreDNA MCP to read your saved books, search canon
 
 Writes from the app and MCP use shared locks and revision checks. After a Storyforge edit, use **Export your writing → Load latest saved book**. Export any unsaved tab edits before loading; stale saves are rejected rather than replacing a newer book revision.
 
+## Editing books from notes (agents)
+
+The `story-notes` skill in `.claude/skills/story-notes/SKILL.md` teaches an agent (for example Claude Code opened in this folder) to apply your notes directly to a book's JSON file: revise or add prose, add chapters, and create or update story bible articles. It works through `npm run book`:
+
+```sh
+npm run book -- list                       # book ids and titles
+npm run book -- outline <book-id>          # chapters and story bible at a glance
+npm run book -- checkout <book-id>         # working copy in projects/.work/
+npm run book -- check <working-file>       # validate and summarize changes
+npm run book -- commit <working-file>      # link names, save, verify
+```
+
+Commits use the same lock, validation and revision check as the app and MCP, back up the previous version to `projects/.history/`, and are refused if the book was saved after checkout. Let the app show **Saved locally** before sending notes, then use **Load latest saved book** afterwards.
+
 ## Run
 
 Install **Node.js 22.13 or newer** (with npm) and Git, then run:

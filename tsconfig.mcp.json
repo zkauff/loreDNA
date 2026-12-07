@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["server/mcp.ts", "server/mcp-stdio.ts", "server/projects.ts", "tests/mcp.test.ts", "tests/projects.test.ts"]
+  "include": ["server/mcp.ts", "server/mcp-stdio.ts", "server/projects.ts", "scripts/book.ts", "tests/mcp.test.ts", "tests/projects.test.ts"]
 }
