@@ -9,15 +9,15 @@ import { ChapterDialog } from './components/ChapterDialog';
 import { AiSettingsDialog, useAiStatus } from './components/AiSettings';
 import { reviewContinuityWithAi } from './lib/ai';
 import { continuityBatches, toReviewFindings } from './lib/aiContinuity';
-import { addChapter, deleteChapter, moveChapter, reorderChapter, updateChapter, type ChapterDetails } from './lib/chapters';
+import { addChapter, deleteChapter, moveChapter, newChapterId, reorderChapter, updateChapter, type ChapterDetails } from './lib/chapters';
 import { articleDeletionImpact, deleteArticle } from './lib/articleDeletion';
 import { searchProject } from './lib/search';
 import { readWorkspaceState, writeWorkspaceState } from './lib/workspaceState';
-import { BookDetailsDialog, DeleteArticleDialog, ShortcutsDialog, modKey } from './components/WorkspaceDialogs';
+import { BookDetailsDialog, DeleteArticleDialog, DeleteBookDialog, ShortcutsDialog, modKey } from './components/WorkspaceDialogs';
 import { ArticleCreateMenu, ArticleEditor, NewArticleDialog, TemplateManager } from './components/ArticleTools';
 import { BibleBreadcrumbs, BibleContext, BibleNavigator, MoveArticleDialog } from './components/BibleNavigator';
 import { moveArticle, sortedArticles } from './lib/bibleOrganization';
-import { getTemplates, templateFromArticle } from './lib/articles';
+import { getTemplates, putTemplate, templateFromArticle, visibleTemplates, withoutReplacedStarters, type TemplateScope } from './lib/articles';
 import { linkProjectArticles } from './lib/articleLinks';
 import { analyzeContinuity, projectFingerprint, wordCount, sceneReferencesArticle } from './lib/continuity';
 import { downloadProject, downloadManuscript, parseProjectJson } from './lib/storage';
@@ -29,10 +29,13 @@ const ManuscriptPageView = lazy(() => import('./components/ManuscriptPageView').
 
 const kindIcon: Record<string, LucideIcon> = { Character: Users, Place: MapPin, Location: MapPin, Object: KeyRound, 'World rule': Orbit, Relationship: Link2, Spell: Sparkles };
 
-export default function App({ books, activeId, initialProject, initialWarning, onSave, onSelect, onCreate, onReload }: {
+export default function App({ books, activeId, initialProject, initialWarning, userTemplates, onRefreshTemplates, onChangeTemplates, onSave, onSelect, onCreate, onDelete, onReload }: {
   books: Book[]; activeId: string; initialProject: Project; initialWarning?: string;
   onSave: (id: string, project: Project) => Promise<void>; onSelect: (id: string) => void; onCreate: (project: Project) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
   onReload: (id: string, project: Project) => void;
+  userTemplates: ArticleTemplate[]; onRefreshTemplates: () => Promise<void>;
+  onChangeTemplates: (change: (templates: ArticleTemplate[]) => ArticleTemplate[]) => Promise<void>;
 }) {
   const [initial] = useState(() => ({ project: initialProject, warning: initialWarning, recovered: Boolean(readDraft(activeId)), place: readWorkspaceState(activeId, initialProject) }));
   const [newBookOpen, setNewBookOpen] = useState(false);
@@ -66,6 +69,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   const [query, setQuery] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
   const [bookDetailsOpen, setBookDetailsOpen] = useState(false);
+  const [deleteBookOpen, setDeleteBookOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [deletingArticleId, setDeletingArticleId] = useState<string | null>(null);
   const [draggedChapter, setDraggedChapter] = useState<string | null>(null);
@@ -94,7 +98,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   const currentProject = useRef(project);
   currentProject.current = project;
 
-  const templates = useMemo(() => getTemplates(project), [project.templates]);
+  const templates = useMemo(() => visibleTemplates(project, userTemplates), [project.templates, userTemplates]);
   const scene = project.scenes.find(s => s.id === selectedSceneId) || project.scenes[0];
   const article = project.articles.find(a => a.id === articleId) || project.articles[0];
   const words = useMemo(() => project.scenes.reduce((sum, s) => sum + wordCount(s.html), 0), [project.scenes]);
@@ -194,6 +198,14 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     try { await flushProject(); await onCreate(next); }
     finally { setChangingBook(false); }
   }
+  async function deleteBook() {
+    setChangingBook(true);
+    try {
+      // Settle any autosave first. If it fails, the deletion reports the same problem or no longer needs it.
+      await flushProject().catch(() => {});
+      await onDelete(activeId);
+    } finally { setChangingBook(false); }
+  }
   const flushRef = useRef(flushProject);
   flushRef.current = flushProject;
   useEffect(() => {
@@ -244,7 +256,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
   }
   function saveChapter(details: ChapterDetails) {
     if (chapterDialog === 'new') {
-      const id = crypto.randomUUID();
+      const id = newChapterId(project.scenes, scene.id);
       setProject(p => ({ ...p, scenes: addChapter(p.scenes, id, details, scene.id) }));
       jumpToScene(id);
     } else if (chapterDialog) setProject(p => ({ ...p, scenes: updateChapter(p.scenes, chapterDialog, details) }));
@@ -281,8 +293,29 @@ export default function App({ books, activeId, initialProject, initialWarning, o
       } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'This page could not be moved.', 'error'); }
     });
   }
-  function manageTemplates() { setTemplateSeed(undefined); setTemplatesOpen(true); }
-  function saveAsTemplate() { if (article) { setTemplateSeed(templateFromArticle(article)); setTemplatesOpen(true); } }
+  function openTemplates(seed?: ArticleTemplate) {
+    setTemplateSeed(seed); setTemplatesOpen(true);
+    // Another tab may have changed them. Saving reports a problem if this fails.
+    void onRefreshTemplates().catch(() => {});
+  }
+  const manageTemplates = () => openTemplates();
+  function saveAsTemplate() { if (article) openTemplates(templateFromArticle(article)); }
+  function changeBookTemplates(change: (templates: ArticleTemplate[]) => ArticleTemplate[]) {
+    const next = { ...currentProject.current, templates: change(getTemplates(currentProject.current)) };
+    currentProject.current = next; setProject(next);
+  }
+  async function deleteTemplate(id: string, scope: TemplateScope) {
+    const remove = (templates: ArticleTemplate[]) => templates.filter(t => t.id !== id);
+    if (scope === 'user') await onChangeTemplates(remove); else changeBookTemplates(remove);
+  }
+  /** `movedFrom` is the template this one replaces in the other scope. It is removed only once the new copy is saved. */
+  async function saveTemplate(template: ArticleTemplate, scope: TemplateScope, movedFrom?: { id: string; scope: TemplateScope }) {
+    if (scope === 'user') await onChangeTemplates(templates => putTemplate(templates, template));
+    else changeBookTemplates(templates => putTemplate(withoutReplacedStarters(templates, [template]), template));
+    if (!movedFrom) return;
+    if (scope === 'book') await flushProject();
+    await deleteTemplate(movedFrom.id, movedFrom.scope);
+  }
   function cancelReview() {
     if (reviewTimer.current) clearTimeout(reviewTimer.current);
     reviewTimer.current = null;
@@ -386,7 +419,7 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     {sidebarOpen && <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><BookOpen size={23} strokeWidth={1.5} /></span><span>loreDNA<span className="brand-period">.</span></span><button className="icon-button mobile-only" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X size={18} /></button></div>
-      <ProjectPicker onColorChange={coverColor => setProject(p => ({ ...p, coverColor }))} books={books} activeId={activeId} project={project} busy={changingBook} onSelect={id => requestNavigation(() => { void switchBook(id); })} onNew={() => requestNavigation(() => { setEditArticle(false); setNewBookOpen(true); })} onImport={() => requestNavigation(() => { setImportMode('add'); importInput.current?.click(); })} onEditDetails={() => setBookDetailsOpen(true)} />
+      <ProjectPicker onColorChange={coverColor => setProject(p => ({ ...p, coverColor }))} books={books} activeId={activeId} project={project} busy={changingBook} onSelect={id => requestNavigation(() => { void switchBook(id); })} onNew={() => requestNavigation(() => { setEditArticle(false); setNewBookOpen(true); })} onImport={() => requestNavigation(() => { setImportMode('add'); importInput.current?.click(); })} onEditDetails={() => setBookDetailsOpen(true)} onDelete={() => setDeleteBookOpen(true)} />
       <button className="search-trigger" onClick={() => setSearchOpen(true)}><Search size={16} /><span>Find in your story</span><kbd>{modKey} K</kbd></button>
       <nav className="primary-nav" aria-label="Workspace"><button className={view === 'manuscript' ? 'active' : ''} onClick={() => requestNavigation(() => { setView('manuscript'); setEditArticle(false); setSidebarOpen(false); })}><BookOpen size={18} />Manuscript<span className="nav-count">{project.scenes.length}</span></button><button className={view === 'bible' ? 'active' : ''} onClick={() => { setView('bible'); setSidebarOpen(false); }}><Library size={18} />Story bible<span className="nav-count">{project.articles.length}</span></button></nav>
       <div className="sidebar-scroll">
@@ -477,10 +510,11 @@ export default function App({ books, activeId, initialProject, initialWarning, o
     {bookDetailsOpen && <BookDetailsDialog project={project} onSave={details => { setProject(p => ({ ...p, ...details })); setBookDetailsOpen(false); }} onClose={() => setBookDetailsOpen(false)} />}
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     {deletingArticle && <DeleteArticleDialog article={deletingArticle} impact={articleDeletionImpact(project, deletingArticle.id)} parentName={project.articles.find(a => a.id === deletingArticle.parentId)?.name} onBackup={() => downloadProject(project)} onDelete={() => removeArticle(deletingArticle.id)} onClose={() => setDeletingArticleId(null)} />}
+    {deleteBookOpen && <DeleteBookDialog project={project} words={words} onBackup={() => downloadProject(project)} onDelete={deleteBook} onClose={() => setDeleteBookOpen(false)} />}
     {newBookOpen && <NewBookDialog onCreate={createBook} onClose={() => setNewBookOpen(false)} />}
-    {newArticleOpen && <NewArticleDialog templates={templates} initialTemplate={creationTemplate} parentName={project.articles.find(a => a.id === creationParentId)?.name} onCreate={addArticle} onClose={() => setNewArticleOpen(false)} />}
+    {newArticleOpen && <NewArticleDialog project={project} templates={templates} initialTemplate={creationTemplate} parentName={project.articles.find(a => a.id === creationParentId)?.name} onCreate={addArticle} onClose={() => setNewArticleOpen(false)} />}
     {movingArticle && <MoveArticleDialog article={movingArticle} articles={project.articles} onMove={parentId => relocateArticle(movingArticle.id, parentId)} onClose={() => setMovingArticleId(null)} />}
-    {templatesOpen && <TemplateManager templates={templates} initialTemplate={templateSeed} onChange={next => setProject(p => ({ ...p, templates: next }))} onClose={() => setTemplatesOpen(false)} />}
+    {templatesOpen && <TemplateManager templates={templates} bookTitle={project.title} initialTemplate={templateSeed} onSave={saveTemplate} onDelete={deleteTemplate} onClose={() => setTemplatesOpen(false)} />}
     {pendingNavigation && <Modal title="Discard unsaved article changes?" onClose={() => setPendingNavigation(null)}><p className="modal-description">Your saved article will stay unchanged. Keep editing to save the changes first.</p><div className="modal-actions"><button className="secondary-button" onClick={() => setPendingNavigation(null)}>Keep editing</button><button className="danger-button" onClick={() => { setArticleDirty(false); const action = pendingNavigation; setPendingNavigation(null); action(); }}>Discard changes</button></div></Modal>}
     {searchOpen && <Modal title="Find in your story" onClose={closeSearch}><div className="search-input"><Search size={18} /><input aria-label="Search manuscript and story bible" placeholder="A name, a place, a passage…" autoFocus value={query} role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant={searchResults.length ? `search-result-${activeSearchIndex}` : undefined}
       onChange={e => { setQuery(e.target.value); setSearchIndex(0); }}

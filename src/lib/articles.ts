@@ -1,3 +1,4 @@
+import { freeId, slug } from './ids';
 import type { Article, ArticleTemplate, Project } from '../types';
 
 /** Starter types are suggestions, not a fixed list of supported article kinds. */
@@ -37,6 +38,28 @@ export function getTemplates(project: Project): ArticleTemplate[] {
   return structuredClone(project.templates ?? starterTemplates);
 }
 
+/** Where a template is offered: only in its own book, or in every book in the author's library. */
+export type TemplateScope = 'book' | 'user';
+
+const content = ({ name, kind, description, subtitle, summary, body, facts }: ArticleTemplate) =>
+  JSON.stringify([name, kind, description, subtitle, summary, body, facts.map(({ label, value }) => [label, value])]);
+export const sameTemplateName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Every book begins with its own starters. An unedited one only gets in the way of a same-named shared or replacement template. */
+export function withoutReplacedStarters(templates: ArticleTemplate[], replacements: ArticleTemplate[]): ArticleTemplate[] {
+  return templates.filter(template => !(starterTemplates.some(starter => content(starter) === content(template))
+    && replacements.some(other => other.id !== template.id && sameTemplateName(other.name, template.name))));
+}
+
+/** The templates to offer in a book, grouped by scope. */
+export function visibleTemplates(project: Project, userTemplates: ArticleTemplate[]): Record<TemplateScope, ArticleTemplate[]> {
+  return { book: withoutReplacedStarters(getTemplates(project), userTemplates), user: userTemplates };
+}
+
+/** Replaces the template with the same ID, or adds it. */
+export const putTemplate = (templates: ArticleTemplate[], saved: ArticleTemplate) =>
+  templates.some(t => t.id === saved.id) ? templates.map(t => t.id === saved.id ? saved : t) : [...templates, saved];
+
 /** An unsaved template starts unnamed so the author can choose its purpose. */
 export function blankTemplate(): ArticleTemplate {
   return {
@@ -57,13 +80,25 @@ function requiredText(value: string, label: string): string {
   return trimmed;
 }
 
+/** The article that Storyforge appends its checkpoints to. */
+export const SESSION_LOG_ID = 'storyforge-session-log';
+
+/** The article's name, numbered when taken. Renaming an article keeps its ID, so links to it still work. */
+export function newArticleId(project: Project, name: string): string {
+  // An imported book can still point at an article it no longer has. Reusing that ID would
+  // silently connect those old links to the new article.
+  return freeId(slug(name, 'article'), id => id === SESSION_LOG_ID
+    || project.articles.some(article => article.id === id || article.relatedIds.includes(id))
+    || project.scenes.some(scene => scene.html.includes(`data-article-id="${id}"`)));
+}
+
 /** Templates are copied once; later template edits never rewrite an article. */
-export function createArticle(name: string, template?: ArticleTemplate): Article {
+export function createArticle(project: Project, name: string, template?: ArticleTemplate): Article {
   const title = requiredText(name, 'Article title');
   const kind = requiredText(template?.kind ?? 'Article', 'Article type');
   if (template) requiredText(template.name, 'Template name');
   return {
-    id: crypto.randomUUID(),
+    id: newArticleId(project, title),
     name: title,
     aliases: [],
     kind,

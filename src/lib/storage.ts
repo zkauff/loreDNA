@@ -60,6 +60,10 @@ function hasUniqueIds(items: { id: string }[]): boolean {
   return new Set(items.map((item) => item.id)).size === items.length;
 }
 
+export function isTemplateList(value: unknown): value is ArticleTemplate[] {
+  return Array.isArray(value) && value.every(isTemplate) && hasUniqueIds(value);
+}
+
 function isProject(value: unknown): value is Project {
   return isRecord(value)
     && value.version === 1
@@ -73,9 +77,7 @@ function isProject(value: unknown): value is Project {
     && value.articles.every(isArticle)
     && hasUniqueIds(value.articles)
     && validArticleHierarchy(value.articles)
-    && (value.templates === undefined || (Array.isArray(value.templates)
-      && value.templates.every(isTemplate)
-      && hasUniqueIds(value.templates)));
+    && (value.templates === undefined || isTemplateList(value.templates));
 }
 
 /** Imported backups use the same shape checks as saved browser projects. */

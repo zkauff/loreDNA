@@ -1,3 +1,4 @@
+import { freeId } from './ids';
 import type { Scene } from '../types';
 
 export type ChapterDetails = Pick<Scene, 'title' | 'subtitle' | 'pov' | 'location' | 'storyTime'>;
@@ -11,10 +12,21 @@ const clean = (details: ChapterDetails): ChapterDetails => ({
   pov: details.pov.trim(), location: details.location.trim(), storyTime: details.storyTime.trim(),
 });
 
-/** Insert after the given chapter, or at the end when it is not found. */
-export function addChapter(scenes: Scene[], id: string, details: ChapterDetails, afterId?: string): Scene[] {
+/** A new chapter goes after the given one, or at the end when it is not found. */
+const insertionIndex = (scenes: Scene[], afterId?: string) => {
   const found = scenes.findIndex(scene => scene.id === afterId);
-  const at = found < 0 ? scenes.length : found + 1;
+  return found < 0 ? scenes.length : found + 1;
+};
+
+/**
+ * Named for the number the chapter starts with: chapter-3, or chapter-3-1 when that is taken.
+ * Reordering changes the number but not the ID, so notes and links that cite a chapter stay correct.
+ */
+export const newChapterId = (scenes: Scene[], afterId?: string) =>
+  freeId(`chapter-${insertionIndex(scenes, afterId) + 1}`, id => scenes.some(scene => scene.id === id));
+
+export function addChapter(scenes: Scene[], id: string, details: ChapterDetails, afterId?: string): Scene[] {
+  const at = insertionIndex(scenes, afterId);
   const added: Scene = { id, chapter: at + 1, html: '<p></p>', ...clean(details) };
   return renumber([...scenes.slice(0, at), added, ...scenes.slice(at)]);
 }

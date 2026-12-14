@@ -1,0 +1,16 @@
+# Disposable database for `npm run test:db`. It is separate from your books and kept in memory.
+name: loredna-test
+services:
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: loredna-test
+    ports:
+      - "127.0.0.1:${LOREDNA_TEST_DB_PORT:-33069}:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 1s
+      timeout: 5s
+      retries: 60

@@ -17,7 +17,7 @@ export function BookDetailsDialog({ project, onSave, onClose }: {
       if (!title.trim()) return;
       onSave({ title: title.trim(), subtitle: subtitle.trim() });
     }}>
-      <p className="form-intro">Rename this book or change its subtitle. Its chapters, story bible and file stay the same.</p>
+      <p className="form-intro">Rename this book or change its subtitle. Its chapters, story bible and ID stay the same.</p>
       <label>Book title<input autoFocus required maxLength={160} value={title} onChange={event => setTitle(event.target.value)} /></label>
       <label>Subtitle <span className="label-hint">Optional</span><input maxLength={240} placeholder="A novel by you" value={subtitle} onChange={event => setSubtitle(event.target.value)} /></label>
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button className="review-button" disabled={!title.trim()}>Save details</button></div>
@@ -40,6 +40,33 @@ export function DeleteArticleDialog({ article, impact, parentName, onBackup, onD
     <p className="modal-description">This removes the article, its fields and its text from this book. It cannot be undone. Export a backup first if you might want it back.</p>
     {effects.length > 0 && <ul className="delete-effects">{effects.map(effect => <li key={effect}>{effect}</li>)}</ul>}
     <div className="modal-actions"><button className="secondary-button" onClick={onBackup}>Export backup</button><button className="danger-button" onClick={onDelete}><Trash2 size={15} />Delete article</button></div>
+  </Modal>;
+}
+
+/** Titles may contain curly quotes or double spaces that are awkward to type back. */
+const typed = (title: string) => title.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
+
+export function DeleteBookDialog({ project, words, onBackup, onDelete, onClose }: {
+  project: Project; words: number; onBackup: () => void; onDelete: () => Promise<void>; onClose: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const confirmed = typed(title) === typed(project.title);
+  return <Modal title={`Delete “${project.title}”?`} onClose={() => { if (!busy) onClose(); }}>
+    <form className="bible-form modal-form" onSubmit={async event => {
+      event.preventDefault(); if (!confirmed || busy) return;
+      setBusy(true); setError('');
+      // On success the workspace closes, taking this dialog with it.
+      try { await onDelete(); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : 'The book could not be deleted.'); setBusy(false); }
+    }}>
+      <p className="form-intro">This permanently deletes the whole book: {plural(project.scenes.length, 'chapter')} ({words.toLocaleString()} {words === 1 ? 'word' : 'words'}), {plural(project.articles.length, 'article')}, its own templates, and any earlier versions kept from Storyforge edits. It cannot be undone. Export a backup first if you might want it back.</p>
+      <p className="form-intro">Your other books and the templates you share between books are not affected.</p>
+      <label>Type the book’s title to confirm<input autoFocus autoComplete="off" spellCheck={false} placeholder={project.title} value={title} onChange={event => setTitle(event.target.value)} disabled={busy} /></label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="form-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onBackup}>Export backup</button><button className="danger-button" disabled={busy || !confirmed}><Trash2 size={15} />{busy ? 'Deleting…' : 'Delete book'}</button></div>
+    </form>
   </Modal>;
 }
 
