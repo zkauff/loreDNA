@@ -7,10 +7,10 @@ import type { Article } from '../src/types';
 
 function pages(): Article[] {
   return [
-    { ...createArticle('Oberon'), id: 'moon', kind: 'Location', status: 'canon', pinned: true },
-    { ...createArticle('Resistance'), id: 'resistance', parentId: 'moon', kind: 'Faction', tags: ['Oberon'], relatedIds: ['shaw'] },
-    { ...createArticle('Ansel Shaw'), id: 'shaw', parentId: 'resistance', kind: 'Character', tags: ['survivors'], body: ['His autonomy is dependable.'] },
-    { ...createArticle('Titan'), id: 'titan', kind: 'Location' },
+    { ...createArticle(seedProject, 'Oberon'), id: 'moon', kind: 'Location', status: 'canon', pinned: true },
+    { ...createArticle(seedProject, 'Resistance'), id: 'resistance', parentId: 'moon', kind: 'Faction', tags: ['Oberon'], relatedIds: ['shaw'] },
+    { ...createArticle(seedProject, 'Ansel Shaw'), id: 'shaw', parentId: 'resistance', kind: 'Character', tags: ['survivors'], body: ['His autonomy is dependable.'] },
+    { ...createArticle(seedProject, 'Titan'), id: 'titan', kind: 'Location' },
   ];
 }
 

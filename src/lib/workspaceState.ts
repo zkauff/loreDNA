@@ -25,6 +25,12 @@ export function readWorkspaceState(bookId: string, project: Project): WorkspaceS
   } catch { return fallback; }
 }
 
+/** Removes what this browser remembers about a deleted book's layout, so a new book with its ID starts fresh. */
+export function forgetWorkspace(bookId: string): void {
+  localStorage.removeItem(key(bookId));
+  localStorage.removeItem(`loredna-bible-nav:${bookId}`);
+}
+
 export function writeWorkspaceState(bookId: string, state: WorkspaceState): void {
   try { localStorage.setItem(key(bookId), JSON.stringify(state)); } catch { /* A preference only. */ }
 }

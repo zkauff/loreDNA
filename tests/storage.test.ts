@@ -73,8 +73,8 @@ describe('local project persistence', () => {
       facts: [{ label: 'Cost', value: 'One memory' }],
     };
     const project = { ...structuredClone(seed), templates: [template] };
-    project.articles.push(createArticle('Saltbinding', template));
-    project.articles.push({ ...createArticle('An uneasy alliance'), kind: 'Relationship', status: 'canon' });
+    project.articles.push(createArticle(project, 'Saltbinding', template));
+    project.articles.push({ ...createArticle(project, 'An uneasy alliance'), kind: 'Relationship', status: 'canon' });
     expect(saveProject(project)).toBe(true);
     expect(loadProject(seed)).toEqual({ project });
     expect(parseProjectJson(JSON.stringify(project, null, 2))).toEqual(project);

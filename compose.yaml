@@ -1,0 +1,21 @@
+# The book database. Set LOREDNA_DB_PASSWORD in .env, then: docker compose up -d --wait
+services:
+  mariadb:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${LOREDNA_DB_NAME:-loredna}
+      MARIADB_USER: ${LOREDNA_DB_USER:-loredna}
+      MARIADB_PASSWORD: ${LOREDNA_DB_PASSWORD:?Set LOREDNA_DB_PASSWORD in .env first}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    ports:
+      - "127.0.0.1:${LOREDNA_DB_PORT:-3306}:3306"
+    volumes:
+      - books:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+volumes:
+  books:

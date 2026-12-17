@@ -1,13 +1,13 @@
 # loreDNA connection
 
-Use this workflow when the author chooses loreDNA. loreDNA stores each book as a local JSON file containing ordered scenes, manuscript HTML, bible articles and templates. Storyforge supplies the writing workflow; the loreDNA MCP supplies access to saved books. The plugin package contains no manuscript or credentials.
+Use this workflow when the author chooses loreDNA. loreDNA stores each book in a local MariaDB database as ordered scenes, manuscript HTML, bible articles and templates. Storyforge supplies the writing workflow; the loreDNA MCP supplies access to saved books. The plugin package contains no manuscript or credentials.
 
 ## Discover and resume
 
-1. Discover the actual `loredna_*` tools. Call `loredna_status`, then `loredna_list_books`. If no tools are loaded, do not claim a live connection. A locally configured MCP is available in its local host; ChatGPT web needs a connected remote MCP or private Secure MCP Tunnel. A plugin skill upload alone does not connect local files. A fresh chat may be needed after setup.
+1. Discover the actual `loredna_*` tools. Call `loredna_status`, then `loredna_list_books`. If no tools are loaded, do not claim a live connection. A locally configured MCP is available in its local host; ChatGPT web needs a connected remote MCP or private Secure MCP Tunnel. A plugin skill upload alone does not connect the local library. A fresh chat may be needed after setup.
 2. Choose the author's book by its returned ID; ask only when several books fit and the conversation does not establish which one. Never substitute a sample or another book. Do not initialize, import, migrate from LegendKeeper, or change the source of truth merely because loreDNA is available.
 3. Call `loredna_get_book` for the title, revision, ordered scene IDs and article IDs/status. Use `loredna_search` to locate relevant evidence, then read the exact articles and scenes. Search excerpts are pointers, not complete audit evidence. Page `loredna_read_scene` with `next_offset` until null for complete scene coverage; record any gaps.
-4. Build the usual Storyforge context packet from those sources. Cite book ID, scene/article ID and the read revision. Only content already saved to disk is visible. Ask the author to finish a pending loreDNA save if their latest passage is absent.
+4. Build the usual Storyforge context packet from those sources. Cite book ID, scene/article ID and the read revision. Only content already saved is visible. Ask the author to finish a pending loreDNA save if their latest passage is absent.
 
 ## Record mapping
 
@@ -30,7 +30,7 @@ Read the latest relevant record and keep its book revision. Pass that revision a
 - `loredna_replace_scene_text` replaces one exact plain-text passage within one formatting run. Read scene HTML first. It preserves surrounding tags and escapes inserted text. Ambiguous matches and edits across formatting boundaries fail. Use loreDNA's editor for those edits; do not bypass this limitation with a whole-book rewrite or lose intentional marks/links. Rich typography, PDF export, chapter structure changes and arbitrary HTML edits are outside this MCP's write tools.
 - `loredna_append_checkpoint` appends a summary, sources, unresolved decisions and next-scene state to the draft session log. Record which facts were explicitly approved and which remain proposed. It never establishes canon by itself.
 
-Writes create a prior-version backup in `projects/.history/` and verify the resulting revision. After each substantive write, reread the affected article or scene. If a response is uncertain or `verified` is false, inspect current state before retrying creation or append operations to prevent duplicates. Report partial completion precisely.
+Writes keep the prior version in the database's `book_history` table and verify the resulting revision. After each substantive write, reread the affected article or scene. If a response is uncertain or `verified` is false, inspect current state before retrying creation or append operations to prevent duplicates. Report partial completion precisely.
 
 An already-open loreDNA tab does not live-refresh from MCP writes. Tell the author to use **Export your writing → Load latest saved book**. This offers a backup before discarding unsaved tab edits. Revision checks reject stale browser saves, including recovered drafts, rather than overwrite Storyforge changes. Reloading the browser alone may recover the older unsaved draft; use the explicit load control to resolve it.
 

@@ -6,20 +6,26 @@ A local writing workspace combining a manuscript editor, story bible, and contin
 
 Use Storyforge with the local loreDNA MCP to read your saved books, search canon and scenes, apply scoped edits, and keep session checkpoints. See [MCP_SETUP.md](./MCP_SETUP.md) for installation, tools, verification, and the separate ChatGPT web tunnel setup. The MCP does not need an AI API key.
 
-Writes from the app and MCP use shared locks and revision checks. After a Storyforge edit, use **Export your writing → Load latest saved book**. Export any unsaved tab edits before loading; stale saves are rejected rather than replacing a newer book revision.
+Writes from the app and MCP use database locks and revision checks. After a Storyforge edit, use **Export your writing → Load latest saved book**. Export any unsaved tab edits before loading; stale saves are rejected rather than replacing a newer book revision.
 
 ## Run
 
-Install **Node.js 22.13 or newer** (with npm) and Git, then run:
+Install **Node.js 22.13 or newer** (with npm), Git, and Docker, then run:
 
 ```sh
 git clone https://github.com/zkauff/loreDNA.git
 cd loreDNA
 npm ci
+cp .env.example .env   # then set LOREDNA_DB_PASSWORD in .env
+docker compose up -d --wait
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173/**. A fresh checkout starts with the original fictional demo, **The Salt Archive**. Create your own book from the book menu. Your books are saved locally in `projects/` and are excluded from Git, along with exported backups and local QA captures. No author's saved story files are distributed in this repository.
+Docker is only used to run MariaDB. To use a MariaDB server you already have (10.6 or newer; tested with 11.8), skip the `docker compose` step, create an empty `utf8mb4` database and a user with full access to it, and put its host, port, name, user and password in `.env`. loreDNA creates its tables on first use.
+
+**Upgrading from a version that saved JSON files?** Run `npm run db:import` once, before opening the app. It copies every book and earlier version from `projects/` into MariaDB, leaves the files unchanged, and never replaces a book already in the database. Until then the app shows a reminder instead of opening an empty library.
+
+Open **http://127.0.0.1:5173/**. A fresh checkout starts with the original fictional demo, **The Salt Archive**. Create your own book from the book menu. Your books are saved in your MariaDB database. `.env`, exported backups and local QA captures are excluded from Git. No author's saved story files are distributed in this repository.
 
 To check, build, and serve the production version:
 
@@ -29,7 +35,7 @@ npm run build
 npm run preview
 ```
 
-The production build is in `dist/`. `npm run preview` serves it at **http://127.0.0.1:4173/**, including the same local JSON file service. Serving only the static `dist/` folder does not provide book storage or the AI endpoint. Both servers bind to this computer's loopback interface; this prototype is intended for local use.
+The production build is in `dist/`. `npm run preview` serves it at **http://127.0.0.1:4173/**, including the same book API. Serving only the static `dist/` folder does not provide book storage or the AI endpoint. Both servers bind to this computer's loopback interface; this prototype is intended for local use.
 
 On systems with Bash, `bash scripts/run.sh` is an optional launcher that installs missing dependencies and starts the development server. Pass `build`, `test`, or `preview` to run those commands.
 
@@ -46,13 +52,14 @@ On systems with Bash, `bash scripts/run.sh` is an optional launcher that install
 ## Your book library
 
 - Click the book cover/title at the upper left to open **Your books**. The menu shows each book’s cover, title, subtitle, chapter/word counts, and a check on the current book. Search by title or subtitle. Arrow keys navigate, Enter selects, and Escape or clicking outside closes the menu.
-- **Book details** in the book menu, or the settings icon beside the manuscript title, renames the current book or changes its subtitle. The book file keeps its original name.
+- **Book details** in the book menu, or the settings icon beside the manuscript title, renames the current book or changes its subtitle. The book keeps its original ID, which comes from the title it was created with (`testing-story`, then `testing-story-1` for another book with that title).
 - Each book reopens where you left it in this browser: manuscript or bible, the selected chapter and article, and continuous or chapter view.
 - Covers are solid colors. Use **Book color** in the book menu to pick a swatch or a custom color for the current book; it autosaves with the project and travels with JSON backups. You can also choose a color when creating a book.
 - **New book** starts a separate manuscript with one blank chapter, an empty story bible, and independent starter templates. **Import book** adds an existing JSON backup as another book without replacing any current book.
-- Books live as individual JSON files in `projects/`. The application displays their titles, never file paths. You can also add valid backups to that folder while the app is closed and reload. See `projects/README.md` for filename requirements.
-- Switching waits for current manuscript changes to reach disk. Unsaved article forms still ask whether to keep editing or discard. Each book opens with its own editor state, articles, templates, and a fresh continuity review. The last selected book reopens on reload.
-- The first visit migrates the old browser-saved project into its own file without deleting its old browser copy. A fresh library with no existing project opens the fictional sample.
+- **Delete book** in the book menu permanently removes the current book with its chapters, articles, its own templates and its earlier versions. It asks you to type the title first and offers **Export backup**; there is no undo. Other books and shared templates are unaffected. If you delete your last book, the library stays empty until you create another. Storyforge cannot delete books.
+- Books live in MariaDB. To add several JSON backups at once, run `npm run db:import -- <folder>` and reload. See `projects/README.md` for filename requirements.
+- Switching waits for current manuscript changes to be saved. Unsaved article forms still ask whether to keep editing or discard. Each book opens with its own editor state, articles, templates, and a fresh continuity review. The last selected book reopens on reload.
+- The first visit migrates the old browser-saved project into its own book without deleting its old browser copy; deleting that book removes the old copy too. A fresh library with no existing project opens the fictional sample.
 - Export/restore and sample reset apply only to the current book. To add a backup without replacing anything, use **Import book** in the book menu.
 
 ## Organizing the story bible
@@ -102,9 +109,12 @@ Closing the dialog or cancelling aborts the request. A changed passage invalidat
 
 - **New article** in the sidebar always starts blank. The adjacent arrow offers **New character**, **New location**, and any templates you create.
 - Open **Templates** in the story bible to create, edit, duplicate, or delete a template. Choose its name, article type, field labels, default values, and optional starter text. Types are unrestricted: Spell, Relationship, Organization, or anything else the author needs.
+- **Available in** decides where a template is offered. **This book only** suits something like a magic spell; **All my books** suits types many stories need, like technologies. Change it later by editing the template. Moving one to a single book removes it from the others, and articles already made from it never change.
+- New books still start with their own Character and Location templates. If you share a template with the same name, it takes the place of any copy you have not edited.
+- “All my books” means every book owned by the same user. loreDNA has no accounts yet, so today that is every book you create.
 - Templates copy their starting content into each new article. Editing or deleting a template does not modify existing articles. **Save as template** turns an existing article's type, fields, and text into another starting point; it does not inherit identity, aliases, connections, or canon status.
 - New articles begin as **Draft**. Promote them to **Established canon** in the article editor. Continuity checks compare the manuscript only with canon articles' facts; drafts are still used to notice a description that changes between chapters. Possession checks apply to any article whose type names an object (Object, Item, Weapon, Artifact, Relic, Tool…).
-- Article and template forms require an explicit save. Unsaved changes are protected when navigating away or closing their editor. Saved project changes persist to the local book file automatically, with browser recovery for pending changes. Templates are included in JSON project backups, and older backups without templates or canon status remain supported.
+- Article and template forms require an explicit save. Unsaved changes are protected when navigating away or closing their editor. Saved project changes persist to the database automatically, with browser recovery for pending changes. A book’s own templates are included in its JSON backup (templates for all your books are only in `npm run db:export`), and older backups without templates or canon status remain supported.
 
 ## What the continuity check does
 
@@ -121,18 +131,25 @@ These are pattern checks on explicit sentences; they do not understand pronouns,
 
 ## Data and persistence
 
-- Manuscript edits and saved article/template changes autosave to one JSON file per book in `projects/` after a short debounce. Writes are serialized and replace files atomically. The local Vite development/preview server provides the file API; no external service is involved.
-- Pending changes also receive a per-book browser recovery copy. A reload recovers it and retries the file save. Failed saves are visible and prevent switching away; **Try saving again** retries, and export remains available. Closing with pending changes prompts the browser’s unsaved-work warning. Browser recovery depends on available localStorage; it is not a backup.
-- Invalid project files are preserved and reported. Book files are excluded from source control. Back up the `projects/` folder or export individual books. Multiple browser tabs and Storyforge can use the same library. Saves require the last read revision; a conflict preserves the browser draft and rejects the stale save. Edits are not automatically merged. Use Load latest saved book after exporting unsaved work to resolve a conflict.
+- Manuscript edits and saved article/template changes autosave to MariaDB after a short debounce. Each save is one transaction that updates only the changed chapters, articles and templates. The local Vite development/preview server provides the book API; the browser never connects to the database.
+- Tables: `users`, `books`, `scenes` (chapters), `articles`, `article_templates` (for one book), `user_templates` (for all your books), and `book_history` (versions replaced by Storyforge edits). Lists such as aliases and facts are JSON columns. **Delete book** in the app also removes the book’s history; deleting a row from `books` in SQL removes its chapters, articles and templates but keeps its history.
+- Books, shared templates and history each have a `user_id`, and the server only reads and writes the current user’s rows. Until accounts exist, that is always the `local` user. Databases from before this are upgraded automatically at the next start, with everything assigned to `local`.
+- A new chapter’s ID is its number when you add it (`chapter-3`, or `chapter-3-1` if that is taken). Reordering changes the number but not the ID, so notes that cite a chapter stay correct. A new article’s ID comes from its name in the same way (`magic-spell`, then `magic-spell-1`) and stays the same if you rename it.
+- `npm run db:browse` opens a read-only prompt for looking through those tables, including while the app is running. Type `help` there for commands.
+- Pending changes also receive a per-book browser recovery copy. A reload recovers it and retries the save. Failed saves are visible and prevent switching away; **Try saving again** retries, and export remains available. Closing with pending changes prompts the browser’s unsaved-work warning. Browser recovery depends on available localStorage; it is not a backup.
+- Damaged books are left untouched and reported. `npm run db:export` writes every book, earlier version and shared template as JSON to a new folder in `backups/`; `npm run db:import -- <folder>` restores it into an empty database. `docker compose down -v` deletes the database, so export first. Multiple browser tabs and Storyforge can use the same library. Saves require the last read revision; a conflict preserves the browser draft and rejects the stale save. Edits are not automatically merged. Use Load latest saved book after exporting unsaved work to resolve a conflict.
 - JSON backups contain editable chapter HTML, bible articles, facts, links, and author-defined templates. Imports validate the full shape and require confirmation. Text export removes editor link markup and preserves paragraphs. DOCX/EPUB export is not implemented.
 - Continuity reviews are session-only. Story bible checks run locally. Manuscript content is sent to OpenAI only when you request an AI rewrite or turn on **Also run an AI review**, as described above. Google Fonts supplies the optional display fonts; serif/system fallbacks remain usable without it.
 
 ## Structure
 
-- `src/LibraryApp.tsx`: library loading, active-book selection, and file-save coordination.
+- `src/LibraryApp.tsx`: library loading, active-book selection, and save coordination.
 - `src/components/ProjectPicker.tsx`: searchable book menu, covers, and new-book dialog.
-- `src/lib/projects.ts`: file API client, legacy migration, last-book preference, and draft recovery.
-- `server/projects.ts`: validated local JSON file service for both development and production preview.
+- `src/lib/projects.ts`: book API client, legacy migration, last-book preference, and draft recovery.
+- `server/projects.ts`: validated book store (transactions, revisions, history) and its HTTP API for both development and production preview.
+- `server/database.ts`: MariaDB settings, connection and table definitions.
+- `server/bookRows.ts`: lossless mapping between a book and its database rows.
+- `server/bookFiles.ts`, `server/books-cli.ts`: JSON import and export commands.
 - `src/App.tsx`: workspace, navigation, search, bible editing, review state, import/export controls.
 - `src/components/ManuscriptEditor.tsx`: Tiptap editor, reference marks, evidence decorations.
 - `src/components/ManuscriptSelectionMenu.tsx`: floating formatting toolbar and searchable article picker.
@@ -146,13 +163,14 @@ These are pattern checks on explicit sentences; they do not understand pronouns,
 - `src/lib/articleMatching.ts`: Unicode-aware name/alias matching and ambiguity handling.
 - `src/lib/articleLinks.ts`: reference marks, unlink preferences, and whole-book link refresh on save.
 - `src/components/ArticleTools.tsx`: article creation, article editor, and template library.
-- `src/lib/articles.ts`: blank articles, starter templates, and independent content copies.
+- `src/lib/articles.ts`: blank articles, starter templates, template scopes, and independent content copies.
+- `src/lib/userTemplates.ts`: API client for templates shared by all books.
 - `src/components/BibleNavigator.tsx`: type groups, page tree, pins, filters, move picker, breadcrumbs and page explorer.
 - `src/lib/bibleOrganization.ts`: hierarchy validation, safe subtree moves, search and tag normalization.
 - `src/lib/articleDeletion.ts`: safe article deletion (reparenting, connection cleanup, manuscript unlinking).
 - `src/lib/search.ts`: story search with per-chapter match counts and passage excerpts.
 - `src/lib/workspaceState.ts`: per-book, browser-only memory of where the author left off.
-- `src/components/WorkspaceDialogs.tsx`: book details, article deletion, and keyboard shortcut dialogs.
+- `src/components/WorkspaceDialogs.tsx`: book details, book and article deletion, and keyboard shortcut dialogs.
 - `src/data.ts`: fictional manuscript and seven interconnected bible articles.
 - `src/lib/continuity.ts`: story bible continuity checks, reference detection, text extraction, revision fingerprint.
 - `src/lib/storage.ts`: defensive persistence, validated backup parsing, and downloads.
@@ -166,6 +184,6 @@ The AI continuity review has no evaluation set yet: it has not been measured aga
 
 ## Verification
 
-`npm test` runs regression tests covering continuity rules, Unicode and ambiguous name matching, article links, template independence, legacy backups, separate book files, atomic writes, request validation, browser migration, failed-save recovery, safe AI request handling, selection anchoring, and undoable passage replacement. AI tests mock OpenAI; they do not make paid requests. `npm run build` runs strict TypeScript checks and creates the production bundle.
+`npm test` runs regression tests covering continuity rules, Unicode and ambiguous name matching, article links, template independence, legacy backups, request validation, browser migration, failed-save recovery, safe AI request handling, selection anchoring, and undoable passage replacement. AI tests mock OpenAI; they do not make paid requests. Database tests are skipped unless a test server is available: `npm run test:db` runs the whole suite, including storage, import/export and MCP tests, against a disposable MariaDB container that is separate from your books. `npm run build` runs strict TypeScript checks and creates the production bundle.
 
 The main writing, library, template, linking, import/export, and review flows have also been checked in desktop and mobile browsers. Local QA exports and screenshots are intentionally excluded from the repository because they can contain story content.
